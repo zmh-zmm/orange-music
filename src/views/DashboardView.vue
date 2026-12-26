@@ -278,18 +278,19 @@ function formatTime(epoch: number): string {
 </script>
 
 <template>
-  <div class="w-full lg:w-[88%] xl:w-[82%] 2xl:w-[76%] lg:max-w-[1800px] mx-auto px-3.5 lg:px-6 xl:px-8 py-3.5 lg:py-6 space-y-4 lg:space-y-5">
-    <!-- 极简「练琴档案」页眉 + 移动端右上齿轮（桌面顶栏已有设置齿轮，不重复渲染） -->
+  <div class="w-full md:w-[94%] lg:w-[88%] xl:w-[82%] 2xl:w-[76%] max-w-[1800px] mx-auto px-3.5 md:px-5 lg:px-6 xl:px-8 py-3.5 md:py-4 lg:py-5 space-y-4">
+    <!-- 极简「练琴档案」页眉 + 仅手机端右上齿轮（平板与桌面顶栏已有设置齿轮，不重复渲染） -->
     <div class="flex items-center justify-between gap-2">
       <div class="min-w-0">
-        <h1 class="text-[19px] lg:font-display lg:text-[26px] font-bold tracking-tight text-[var(--text-main)] truncate">
+        <h1 class="text-[19px] md:font-display md:text-[1.5rem] lg:text-[1.625rem] font-bold tracking-tight text-[var(--text-main)] truncate">
           {{ msg.nav.dashboard }}
         </h1>
       </div>
 
       <button
+        v-if="!uiStore.isWebStudioLayout"
         type="button"
-        class="lg:hidden w-10 h-10 rounded-full flex items-center justify-center press-feedback focus-ring"
+        class="w-10 h-10 rounded-full flex items-center justify-center press-feedback focus-ring"
         :style="{
           backgroundColor: 'var(--bg-card)',
           boxShadow: 'var(--shadow-card)',
@@ -390,33 +391,34 @@ function formatTime(epoch: number): string {
         </div>
       </div>
 
-      <!-- 底部双行动按钮（桌面端限制合理定宽避免细长条拉伸） -->
-      <div class="flex items-center gap-2 lg:flex-wrap lg:gap-3">
+      <!-- 底部双行动按钮（平板与桌面端限制合理定宽，彻底消灭 750px 满宽红香肠） -->
+      <div class="flex items-center gap-2 md:flex-wrap md:gap-3">
         <button
           type="button"
-          class="btn-brand-glow flex-1 lg:flex-none lg:min-w-[260px] lg:max-w-[460px] min-w-0 h-10 lg:h-11 px-3.5 lg:px-6 rounded-xl text-xs lg:text-[14.5px] font-bold flex items-center justify-center gap-1.5"
+          data-testid="dashboard-continue-btn"
+          class="btn-brand-glow flex-1 md:flex-none md:min-w-[14rem] md:max-w-[26rem] min-w-0 h-10 md:h-11 px-3.5 md:px-6 rounded-xl text-xs md:text-[0.9rem] font-bold flex items-center justify-center gap-1.5"
           @click="startContinuing('practice')"
         >
-          <Play class="w-3.5 h-3.5 lg:w-4 lg:h-4 fill-current shrink-0" />
+          <Play class="w-3.5 h-3.5 md:w-4 md:h-4 fill-current shrink-0" />
           <span class="truncate">{{ msg.dashboard.continuePractice }}: {{ continueScoreTitle }}</span>
         </button>
 
         <button
           type="button"
-          class="h-10 lg:h-11 px-3.5 lg:px-6 rounded-xl text-xs lg:text-[14.5px] font-semibold flex items-center justify-center gap-1.5 shrink-0 press-feedback"
+          class="h-10 md:h-11 px-3.5 md:px-6 rounded-xl text-xs md:text-[0.9rem] font-semibold flex items-center justify-center gap-1.5 shrink-0 press-feedback"
           :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }"
           @click="startContinuing('assessment')"
         >
-          <Target class="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
+          <Target class="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
           <span>{{ msg.dashboard.goAssessment }}</span>
         </button>
       </div>
     </section>
 
-      <!-- 桌面双栏总览（左 5 栏五维雷达 + 右 7 栏年度热力图与近期测评） -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 lg:items-start">
-      <!-- 2. 五维演奏能力雷达卡（桌面左 5 栏） -->
-      <section class="lg:col-span-5 piano-card p-4 lg:p-5 space-y-2.5 lg:order-1">
+    <!-- 平板与桌面双栏总览（左 5 栏五维雷达 + 右 7 栏年度热力图与近期测评） -->
+    <div class="grid grid-cols-1 md:grid-cols-12 gap-3.5 lg:gap-5 md:items-start">
+      <!-- 2. 五维演奏能力雷达卡（左 5 栏） -->
+      <section class="md:col-span-5 piano-card p-4 lg:p-5 space-y-2.5 md:order-1">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <h2 class="text-[15px] lg:text-[17px] font-semibold text-[var(--text-main)]">{{ msg.dashboard.radarTitle }}</h2>
@@ -495,7 +497,7 @@ function formatTime(epoch: number): string {
       </section>
 
       <!-- 右 7 栏：3. 练琴日历热力图 + 4. 近期测评记录 -->
-      <div class="lg:col-span-7 space-y-4 lg:space-y-5 lg:order-2">
+      <div class="md:col-span-7 space-y-3.5 lg:space-y-5 md:order-2">
         <section class="piano-card p-4 lg:p-5">
           <div class="flex items-center justify-between gap-2 mb-1">
             <div>

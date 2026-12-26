@@ -41,7 +41,7 @@ describe('v0.5.2 手机版封面边界去尾卡修复 & Oil 风格居中杂志�
     expect(shellSource).not.toContain('w-[228px]');
     expect(shellSource).not.toContain('<aside');
     expect(shellSource).toContain('editorial-grid-canvas');
-    expect(shellSource).toMatch(/h-\[(52|64)px\]/);
+    expect(shellSource).toMatch(/h-\[(?:52px|64px|3\.5rem)\]/);
   });
 
   it('3. computeReadingProgressPercent 在顶/中/底/越界与不可滚动状态下返回精确两位字符串', () => {

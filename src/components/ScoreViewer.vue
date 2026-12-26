@@ -1307,9 +1307,9 @@ onBeforeUnmount(() => {
       color: '#1C1917',
     }"
   >
-    <!-- 谱面顶部极简纸感谱眉栏（全端保持单行紧凑 42px，竖屏隐藏冗余拍号与 0/0 徽章释放谱面高度） -->
+    <!-- 谱面顶部极简纸感谱眉栏（平板/桌面随根字号紧凑至 ~2.35rem 释放曲谱纵向视野） -->
     <div
-      class="flex items-center justify-between gap-1.5 border-b text-[12px] lg:text-[13px] select-none shrink-0 flex-nowrap min-h-[42px] px-2.5 py-1 lg:px-4 lg:py-1.5"
+      class="flex items-center justify-between gap-1.5 border-b text-[12px] md:text-[0.8125rem] select-none shrink-0 flex-nowrap min-h-[42px] md:min-h-[2.35rem] px-2.5 py-1 md:py-0.5 lg:px-3.5"
       :style="{
         backgroundColor: 'var(--paper-header)',
         borderColor: 'var(--paper-border)',
@@ -1514,8 +1514,8 @@ onBeforeUnmount(() => {
     <!-- 长曲迷你小节定位进度条（>= 16 小节且练习模式下可点击/拖动秒跳小节） -->
     <div
       v-if="score && score.totalMeasures >= 16 && canSeek"
-      class="flex items-center gap-2 border-t px-3 lg:px-4 shrink-0 select-none"
-      :class="isExpanded ? 'h-7 lg:h-8' : 'h-8 lg:h-9'"
+      class="flex items-center gap-2 border-t px-3 lg:px-3.5 shrink-0 select-none"
+      :class="isExpanded ? 'h-7 md:h-[1.85rem]' : 'h-8 md:h-[2rem]'"
       :style="{
         backgroundColor: 'var(--paper-header)',
         borderColor: 'var(--paper-border)',

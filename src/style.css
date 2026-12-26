@@ -146,10 +146,33 @@
     display: none;
   }
 
+  /* 手机竖屏 (<768px) 与手机自然横屏 (height < 480px)：保持 16px (100%) 原样不动 */
   html {
+    font-size: 16px;
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
     overscroll-behavior: none;
+  }
+
+  /* 平板段（768–1023px，且排除手机自然横屏）：约 75% 精致网页比例 */
+  @media (min-width: 768px) and (min-height: 480px) {
+    html {
+      font-size: 12px;
+    }
+  }
+
+  /* 常规电脑 / Windows 笔记本（1024–1679px）：约 81% 舒适比例（对齐实测 80% 观感与最佳看谱视野） */
+  @media (min-width: 1024px) and (min-height: 480px) {
+    html {
+      font-size: 13px;
+    }
+  }
+
+  /* 超宽外接大屏（>= 1680px，如 2K/4K 100% 缩放）：温和回调至 ~90.6%，避免显得过小 */
+  @media (min-width: 1680px) and (min-height: 480px) {
+    html {
+      font-size: 14.5px;
+    }
   }
 
   html,

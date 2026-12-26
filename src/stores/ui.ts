@@ -189,25 +189,30 @@ export const useUiStore = defineStore('ui', () => {
     () => viewportWidth.value < 768 && viewportHeight.value > viewportWidth.value
   );
 
-  /** 手机物理自然横屏（如 844×390 / 667×375）：宽大于高且可视高度 < 540px */
+  /** 手机物理自然横屏（如 844×390 / 667×375）：宽大于高且可视高度 < 480px（避免误把 960×560 横屏平板判为手机横屏） */
   const isCompactLandscape = computed(
-    () => viewportWidth.value > viewportHeight.value && viewportHeight.value < 540
+    () => viewportWidth.value > viewportHeight.value && viewportHeight.value < 480
   );
 
   const isTabletLayout = computed(
     () => viewportWidth.value >= 768 && viewportWidth.value < 1024 && !isCompactLandscape.value
   );
 
-  const isDesktopLayout = computed(() => viewportWidth.value >= 1024);
+  const isDesktopLayout = computed(
+    () => viewportWidth.value >= 1024 && !isCompactLandscape.value
+  );
+
+  /** 平板（768–1023px 非手机自然横屏）与桌面（>=1024px）统一启用「网页工作室版」 */
+  const isWebStudioLayout = computed(
+    () => isTabletLayout.value || isDesktopLayout.value
+  );
 
   /** 手机竖屏（含竖屏锁）展开大谱架时自动启用 CSS 90° 强制横屏；桌面与横屏平板绝不旋转 */
   const isStandSimulatedLandscape = computed(
     () => musicStandExpanded.value && isMobilePortrait.value
   );
 
-  const isCompactStandViewport = computed(
-    () => Math.min(viewportWidth.value, viewportHeight.value) < 768
-  );
+  const isCompactStandViewport = computed(() => !isWebStudioLayout.value);
 
   let toastTimer: number | null = null;
   let toastSeq = 0;
@@ -348,6 +353,7 @@ export const useUiStore = defineStore('ui', () => {
     isCompactLandscape,
     isTabletLayout,
     isDesktopLayout,
+    isWebStudioLayout,
     isStandSimulatedLandscape,
     isCompactStandViewport,
     setOfflineReady,

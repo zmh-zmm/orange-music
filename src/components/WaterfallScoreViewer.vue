@@ -662,9 +662,9 @@ defineExpose({ scrollPage });
       color: '#E7E5E4',
     }"
   >
-    <!-- 顶部极简暗色舞台谱眉栏（全端单行紧凑 42px，竖屏隐藏冗余拍号与 0/0 计数） -->
+    <!-- 顶部极简暗色舞台谱眉栏（平板/桌面随根字号紧凑释放画布视野） -->
     <div
-      class="flex items-center justify-between gap-1.5 border-b text-[12px] lg:text-[13px] select-none shrink-0 flex-nowrap min-h-[42px] px-2.5 py-1 lg:px-4 lg:py-1.5"
+      class="flex items-center justify-between gap-1.5 border-b text-[12px] md:text-[0.8125rem] select-none shrink-0 flex-nowrap min-h-[42px] md:min-h-[2.35rem] px-2.5 py-1 md:py-0.5 lg:px-3.5"
       :style="{
         backgroundColor: '#171B26',
         borderColor: 'rgba(255, 255, 255, 0.09)',
@@ -829,7 +829,7 @@ defineExpose({ scrollPage });
     <!-- 长曲底部小节快速跳转滑条（>=16 小节显示，统一暗色演出底栏） -->
     <div
       v-if="canSeek && score && score.totalMeasures >= 16"
-      class="shrink-0 px-3 py-1.5 border-t flex items-center gap-2 text-[12px] lg:text-[13px] select-none"
+      class="shrink-0 px-3 py-1 md:py-1 border-t flex items-center gap-2 text-[12px] md:text-[0.8125rem] select-none"
       :style="{
         backgroundColor: '#171B26',
         borderColor: 'rgba(255, 255, 255, 0.09)',

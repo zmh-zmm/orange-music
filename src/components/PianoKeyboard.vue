@@ -395,11 +395,24 @@ const showTopLegendBar = computed(() => {
     props.studioMode ||
     props.isExpanded ||
     props.collapsible ||
-    uiStore.isDesktopLayout ||
+    uiStore.isWebStudioLayout ||
     props.mode === 'assessment' ||
     Boolean(outOfRangeChip.value) ||
     deviceStore.sustainDown
   );
+});
+
+const keyTrackHeightClass = computed(() => {
+  if (props.isExpanded && uiStore.isCompactStandViewport) {
+    return 'h-[78px]';
+  }
+  if (uiStore.isTabletLayout) {
+    return 'h-[80px]';
+  }
+  if (uiStore.isDesktopLayout) {
+    return 'h-[88px] 2xl:h-[96px]';
+  }
+  return 'h-[102px]';
 });
 
 onBeforeUnmount(() => {
@@ -418,11 +431,11 @@ onBeforeUnmount(() => {
     class="piano-card w-full select-none shrink-0"
     :class="isExpanded || !showTopLegendBar ? 'p-1.5 sm:p-2' : 'p-2.5'"
   >
-    <!-- 键盘顶栏图例与超范围音高提示（手机竖屏常规练习模式收起至 ? 帮助中释放 44px 谱面高度） -->
+    <!-- 键盘顶栏图例与超范围音高提示 -->
     <div
       v-if="showTopLegendBar"
-      class="flex flex-wrap items-center justify-between gap-1.5 px-1 text-[12px]"
-      :class="isExpanded ? 'pb-1' : 'pb-2'"
+      class="flex flex-wrap items-center justify-between gap-1.5 px-1 text-[12px] md:text-[0.8125rem]"
+      :class="isExpanded || uiStore.isWebStudioLayout ? 'pb-1' : 'pb-1.5'"
     >
       <div class="flex items-center gap-3 text-[var(--text-body)] font-medium">
         <template v-if="studioMode">
@@ -494,7 +507,7 @@ onBeforeUnmount(() => {
           v-if="collapsible"
           type="button"
           data-testid="hide-virtual-keyboard-btn"
-          class="inline-flex items-center gap-1 min-h-[36px] px-3 lg:px-3.5 rounded-full text-[12px] lg:text-[12.5px] font-semibold transition-colors press-feedback"
+          class="inline-flex items-center gap-1 min-h-[36px] md:min-h-[2rem] px-3 lg:px-3.5 rounded-full text-[12px] md:text-[0.8125rem] font-semibold transition-colors press-feedback"
           :style="{
             backgroundColor: 'var(--bg-subtle)',
             color: 'var(--text-body)',
@@ -514,13 +527,7 @@ onBeforeUnmount(() => {
       <div
         ref="scrollTrackRef"
         class="no-scrollbar relative w-full rounded-[9px] overflow-x-auto overflow-y-hidden bg-[#ECE6DA] dark:bg-[#16171C]"
-        :class="
-          isExpanded
-            ? uiStore.isCompactStandViewport
-              ? 'h-[78px]'
-              : 'h-[120px]'
-            : 'h-[102px]'
-        "
+        :class="keyTrackHeightClass"
         @scroll.passive="emitViewportRatio()"
       >
         <div

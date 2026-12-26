@@ -223,6 +223,13 @@ async function scrollToFocusSectionIfRequested(): Promise<void> {
   }
 }
 
+const tabletRangeMode = ref<'37' | '88'>('37');
+const activeStudioRange = computed<'37' | '88'>(() => {
+  if (uiStore.isDesktopLayout) return '88';
+  if (uiStore.isTabletLayout) return tabletRangeMode.value;
+  return '37';
+});
+
 watch(
   () => route.query.focus,
   () => {
@@ -244,30 +251,30 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="w-full lg:w-[88%] xl:w-[82%] 2xl:w-[76%] lg:max-w-[1800px] mx-auto px-3.5 lg:px-6 xl:px-8 py-3.5 lg:py-2 space-y-3.5 lg:space-y-2">
-    <!-- 1. 顶部标题与真采样状态胶囊 + 桌面快捷去练琴 -->
-    <div class="px-1 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 lg:gap-4">
+  <div class="w-full md:w-[94%] lg:w-[88%] xl:w-[82%] 2xl:w-[76%] max-w-[1800px] mx-auto px-3.5 md:px-4 lg:px-6 py-3 md:py-3.5 lg:py-2 space-y-3 md:space-y-2.5 lg:space-y-2">
+    <!-- 1. 顶部标题与真采样状态胶囊 + 网页快捷去练琴 -->
+    <div class="px-1 flex flex-col md:flex-row md:items-center md:justify-between gap-2 md:gap-4">
       <div class="space-y-0.5 min-w-0">
         <div class="flex items-center gap-2.5 lg:gap-3">
-          <h1 class="text-[18px] lg:font-display lg:text-[24px] font-bold tracking-tight text-[var(--text-main)] truncate">
+          <h1 class="text-[18px] md:font-display md:text-[1.45rem] lg:text-[1.5rem] font-bold tracking-tight text-[var(--text-main)] truncate">
             {{ msg.instrument.pageTitle }}
           </h1>
           <span
-            class="px-2.5 py-1 lg:px-3 lg:py-1 rounded-full text-[11px] lg:text-[12.5px] font-semibold shrink-0 tabular-nums"
+            class="px-2.5 py-1 lg:px-3 lg:py-1 rounded-full text-[11px] md:text-[0.8rem] font-semibold shrink-0 tabular-nums"
             :style="statusBadge.style"
           >
             {{ statusBadge.text }}
           </span>
         </div>
-        <p class="text-xs lg:text-[13.5px] text-[var(--text-body)]">
+        <p class="text-xs md:text-[0.85rem] text-[var(--text-body)]">
           {{ msg.instrument.pageSubtitle }}
         </p>
       </div>
 
-      <!-- 快捷联动入口（桌面端右置） -->
+      <!-- 快捷联动入口（平板与桌面端右置） -->
       <button
         type="button"
-        class="w-full lg:w-auto lg:min-w-[290px] rounded-2xl px-3.5 py-2.5 lg:px-4 lg:py-2 flex items-center justify-between gap-3 text-left press-feedback"
+        class="w-full md:w-auto md:min-w-[16rem] lg:min-w-[18rem] rounded-2xl px-3.5 py-2 md:px-4 md:py-2 flex items-center justify-between gap-3 text-left press-feedback"
         :style="{
           backgroundColor: 'var(--brand-soft)',
           color: 'var(--brand-ink)',
@@ -276,21 +283,21 @@ onBeforeUnmount(() => {
       >
         <div class="flex items-center gap-2 min-w-0 flex-1">
           <Play class="w-3.5 h-3.5 lg:w-4 lg:h-4 fill-current shrink-0" />
-          <span class="text-xs lg:text-[14px] font-semibold leading-snug tabular-nums truncate">
+          <span class="text-xs md:text-[0.875rem] font-semibold leading-snug tabular-nums truncate">
             {{ activeStudioSummary }}
           </span>
         </div>
-        <span class="inline-flex items-center gap-1 text-xs lg:text-[14px] font-bold shrink-0">
+        <span class="inline-flex items-center gap-1 text-xs md:text-[0.875rem] font-bold shrink-0">
           <span>{{ msg.instrument.goPracticeBtn }}</span>
           <ArrowRight class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
         </span>
       </button>
     </div>
 
-    <!-- 桌面双栏声学工作台（移动端保持 M1-M4 → 音色/混响 → Layer/Split → 双轨录音；桌面 7:5 紧凑配比让 88 键全宽键盘整排清晰可见） -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-3.5 lg:items-start">
-      <!-- 左栏（桌面 7 栏）：2. M1-M4 记忆预设 + 3. 6 大乐器音色库 + 4. 混响与音色性格 -->
-      <div class="lg:col-span-7 space-y-3.5 lg:space-y-2">
+    <!-- 平板与桌面双栏声学工作台（7:5 紧凑配比，告别平板单列长扁条） -->
+    <div class="grid grid-cols-1 md:grid-cols-12 gap-3 lg:gap-3.5 md:items-start">
+      <!-- 左栏（7 栏）：2. M1-M4 记忆预设 + 3. 6 大乐器音色库 + 4. 混响与音色性格 -->
+      <div class="md:col-span-7 space-y-3 md:space-y-2.5 lg:space-y-2">
       <section class="piano-card p-3.5 lg:p-2.5 space-y-2">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs lg:text-[14px] font-semibold text-[var(--text-body)] truncate">
@@ -472,8 +479,8 @@ onBeforeUnmount(() => {
     </section>
       </div>
 
-    <!-- 右栏（桌面 5 栏）：Layer/Split 高级音色路由独立卡 + 5. 双轨自由录音台（自然紧凑排布，杜绝底部 160px 空洞） -->
-    <div class="lg:col-span-5 flex flex-col gap-3.5 lg:gap-2.5">
+    <!-- 右栏（5 栏）：Layer/Split 高级音色路由独立卡 + 5. 双轨自由录音台 -->
+    <div class="md:col-span-5 flex flex-col gap-3 md:gap-2.5">
     <section class="piano-card p-3.5 lg:p-3 space-y-2.5">
       <!-- 4.2 双音色叠加 Layer -->
       <div class="space-y-2.5 lg:space-y-3">
@@ -800,6 +807,37 @@ onBeforeUnmount(() => {
           </template>
         </span>
         <div class="flex items-center gap-1.5 lg:gap-2">
+          <!-- 平板触屏快捷 37 / 88 键切换 -->
+          <div
+            v-if="uiStore.isTabletLayout"
+            class="inline-flex items-center rounded-xl p-0.5 mr-1"
+            :style="{ backgroundColor: 'var(--bg-subtle)' }"
+          >
+            <button
+              type="button"
+              class="h-8 px-2.5 rounded-lg text-xs font-semibold press-feedback focus-ring"
+              :style="
+                tabletRangeMode === '37'
+                  ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                  : { color: 'var(--text-body)' }
+              "
+              @click="tabletRangeMode = '37'"
+            >
+              {{ msg.practice.range37Label }}
+            </button>
+            <button
+              type="button"
+              class="h-8 px-2.5 rounded-lg text-xs font-semibold press-feedback focus-ring"
+              :style="
+                tabletRangeMode === '88'
+                  ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                  : { color: 'var(--text-body)' }
+              "
+              @click="tabletRangeMode = '88'"
+            >
+              {{ msg.practice.range88Label }}
+            </button>
+          </div>
           <button
             type="button"
             data-testid="instrument-octave-down-btn"
@@ -830,8 +868,8 @@ onBeforeUnmount(() => {
         mode="practice"
         :expected-next-notes="[]"
         :last-feedback="null"
-        :range-mode="uiStore.isDesktopLayout ? '88' : '37'"
-        :is-expanded="uiStore.isDesktopLayout"
+        :range-mode="activeStudioRange"
+        :is-expanded="uiStore.isWebStudioLayout"
         :show-black-key-labels="uiStore.showBlackKeyLabels"
         :studio-mode="true"
         :split-enabled="instrumentStore.routing.splitEnabled"

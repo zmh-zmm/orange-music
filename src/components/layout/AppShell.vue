@@ -119,7 +119,7 @@ function toggleQuickTheme(): void {
 }
 
 const shellInlineStyle = computed(() => {
-  const desktopCanvas = uiStore.isDesktopLayout && !isStandExpanded.value;
+  const desktopCanvas = uiStore.isWebStudioLayout && !isStandExpanded.value;
   const base: Record<string, string> = {
     color: 'var(--text-main)',
     boxShadow: 'none',
@@ -243,7 +243,7 @@ watch(
             ? 'rounded-none'
             : 'w-screen h-[100dvh] rounded-none'
           : 'w-full max-w-none h-[100dvh] rounded-none transition-all duration-300',
-        uiStore.isDesktopLayout && !isStandExpanded ? 'editorial-grid-canvas' : '',
+        uiStore.isWebStudioLayout && !isStandExpanded ? 'editorial-grid-canvas' : '',
       ]"
       :style="shellInlineStyle"
     >
@@ -255,10 +255,11 @@ watch(
 
       <!-- 工作区容器：桌面主页 `/` 由 DesktopEditorialHome 自绘非吸顶杂志顶栏；子路由渲染 52px 极简返回顶栏 -->
       <div class="relative flex-1 min-w-0 min-h-0 flex flex-col h-full">
-        <!-- A. >= 1024px 桌面子路由极简 64px 工作室返回栏（主页 `/` 自绘，专注全屏时隐藏让出 100% 宽度） -->
+        <!-- A. 平板与桌面统一网页工作室子路由纤薄顶栏（主页 `/` 自绘，专注全屏时隐藏让出 100% 宽度） -->
         <header
-          v-if="!isStandExpanded && route.path !== '/'"
-          class="hidden lg:flex shrink-0 h-[64px] z-30 items-center justify-between px-7 border-b backdrop-blur-md select-none"
+          v-if="!isStandExpanded && route.path !== '/' && uiStore.isWebStudioLayout"
+          data-testid="web-studio-subroute-header"
+          class="flex shrink-0 h-[3.5rem] z-30 items-center justify-between px-4 lg:px-6 border-b backdrop-blur-md select-none"
           :style="{
             backgroundColor: 'var(--bg-header)',
             borderColor: 'var(--border-card)',
@@ -268,25 +269,25 @@ watch(
           <button
             type="button"
             data-testid="desktop-sub-logo-btn"
-            class="inline-flex items-center gap-2.5 text-[16px] font-display font-bold tracking-tight text-[var(--text-main)] hover:opacity-80 press-feedback rounded-xl px-1 py-1 focus-ring"
+            class="inline-flex items-center gap-2 text-[1rem] font-display font-bold tracking-tight text-[var(--text-main)] hover:opacity-80 press-feedback rounded-xl px-1 py-1 shrink-0 focus-ring"
             @click="handleBrandLogoClick"
           >
             <ArrowLeft
               v-if="isSecondaryDeepRoute"
-              class="w-[18px] h-[18px] text-[var(--brand-ink)]"
+              class="w-4 h-4 text-[var(--brand-ink)]"
             />
             <BrandMark size="sm" />
             <span>{{ APP_CONFIG.name }}</span>
           </button>
 
           <!-- 中间极简 4 入口文字轻切换（与手机底栏共用 PRIMARY_NAV_ROUTES 唯一路由源） -->
-          <nav class="flex items-center gap-1" aria-label="Primary">
+          <nav class="flex items-center gap-0.5 lg:gap-1" aria-label="Primary">
             <template v-for="(item, idx) in navItems" :key="`top-${item.path}`">
-              <span v-if="idx > 0" class="text-[var(--text-muted)] opacity-35 px-1.5 select-none">·</span>
+              <span v-if="idx > 0" class="text-[var(--text-muted)] opacity-35 px-1 lg:px-1.5 select-none">·</span>
               <button
                 type="button"
                 :data-nav-target="item.id === 'library' ? '/?tab=repertoire' : item.path"
-                class="relative px-3.5 py-2 rounded-xl font-sans text-[15px] transition-colors press-feedback focus-ring"
+                class="relative px-2.5 lg:px-3.5 py-1.5 rounded-xl font-sans text-[0.95rem] whitespace-nowrap transition-colors press-feedback focus-ring"
                 :class="desktopActiveNavIndex === idx ? 'font-semibold' : 'font-medium'"
                 :style="
                   desktopActiveNavIndex === idx
@@ -299,19 +300,21 @@ watch(
                 <span
                   v-if="desktopActiveNavIndex === idx"
                   aria-hidden="true"
-                  class="absolute left-3.5 right-3.5 bottom-0.5 h-[2.5px] rounded-full bg-[var(--brand-line)]"
+                  class="absolute left-2.5 right-2.5 lg:left-3.5 lg:right-3.5 bottom-0.5 h-[2.5px] rounded-full bg-[var(--brand-line)]"
                 />
               </button>
             </template>
           </nav>
 
-          <!-- 右侧硬件外设连接微胶囊 + 中/EN + 明暗切换 + 设置 -->
-          <div class="flex items-center gap-2">
+          <!-- 右侧硬件外设连接微胶囊 + 中/EN + 明暗切换 + 设置（平板 768–1023px 隐藏长文案仅留图标与绿点） -->
+          <div class="flex items-center gap-1.5 lg:gap-2 shrink-0">
             <button
               type="button"
               data-testid="subroute-device-pill"
               :data-active-source="deviceStore.activeSource"
-              class="h-10 px-4 rounded-full flex items-center gap-2 font-sans text-[14px] font-medium border transition-colors press-feedback focus-ring"
+              :title="deviceStore.activeSourceLabel"
+              :aria-label="deviceStore.activeSourceLabel"
+              class="h-9 px-2.5 lg:px-3.5 rounded-full flex items-center gap-1.5 lg:gap-2 font-sans text-[0.875rem] font-medium border transition-colors press-feedback focus-ring"
               :style="
                 deviceStore.hasAnyPianoConnected
                   ? {
@@ -328,7 +331,7 @@ watch(
               @click="deviceStore.showConnectModal = true"
             >
               <component :is="activeDeviceIcon" class="w-4 h-4 shrink-0" />
-              <span class="max-w-[168px] truncate">{{ deviceStore.activeSourceLabel }}</span>
+              <span class="hidden lg:inline max-w-[10rem] truncate">{{ deviceStore.activeSourceLabel }}</span>
               <span
                 v-if="deviceStore.hasAnyPianoConnected"
                 class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"
@@ -337,7 +340,7 @@ watch(
 
             <button
               type="button"
-              class="h-10 px-3.5 rounded-full font-sans text-[14px] font-medium border inline-flex items-center gap-1.5 press-feedback focus-ring"
+              class="h-9 px-3 rounded-full font-sans text-[0.875rem] font-medium border inline-flex items-center gap-1.5 press-feedback focus-ring"
               :style="{
                 backgroundColor: 'var(--bg-card)',
                 borderColor: 'var(--border-card)',
@@ -352,7 +355,7 @@ watch(
 
             <button
               type="button"
-              class="w-10 h-10 rounded-full border flex items-center justify-center press-feedback focus-ring"
+              class="w-9 h-9 rounded-full border flex items-center justify-center press-feedback focus-ring"
               :style="{
                 backgroundColor: 'var(--bg-card)',
                 borderColor: 'var(--border-card)',
@@ -362,13 +365,13 @@ watch(
               :title="msg.nav.toggleTheme"
               @click="toggleQuickTheme"
             >
-              <Sun v-if="themeStore.isDark" class="w-[18px] h-[18px]" />
-              <Moon v-else class="w-[18px] h-[18px]" />
+              <Sun v-if="themeStore.isDark" class="w-4 h-4" />
+              <Moon v-else class="w-4 h-4" />
             </button>
 
             <button
               type="button"
-              class="w-10 h-10 rounded-full border flex items-center justify-center press-feedback focus-ring"
+              class="w-9 h-9 rounded-full border flex items-center justify-center press-feedback focus-ring"
               :style="
                 route.path.startsWith('/settings')
                   ? {
@@ -386,15 +389,16 @@ watch(
               :title="msg.nav.settings"
               @click="go('/settings')"
             >
-              <Settings class="w-[18px] h-[18px]" />
+              <Settings class="w-4 h-4" />
             </button>
           </div>
         </header>
 
-        <!-- B. < 1024px 极简顶栏 -->
+        <!-- B. 手机极简顶栏（仅 <768px 手机与手机自然横屏显示，平板彻底切入网页工作室顶栏） -->
         <header
-          v-if="!isStandExpanded"
-          class="lg:hidden shrink-0 z-30 flex items-center justify-between px-3.5 border-b backdrop-blur-md select-none"
+          v-if="!isStandExpanded && !uiStore.isWebStudioLayout"
+          data-testid="mobile-minimal-header"
+          class="shrink-0 z-30 flex items-center justify-between px-3.5 border-b backdrop-blur-md select-none"
           :style="{
             backgroundColor: 'var(--bg-header)',
             borderColor: 'var(--border-card)',
@@ -443,10 +447,11 @@ watch(
           <slot />
         </main>
 
-        <!-- C. < 1024px 底部原生感 4-Tab 弹性发光胶囊导航栏 -->
+        <!-- C. 手机底部原生感 4-Tab 弹性发光胶囊导航栏（平板及以上隐藏，净赚 +62px 纵向视野） -->
         <nav
-          v-if="!isStandExpanded"
-          class="lg:hidden shrink-0 z-30 border-t backdrop-blur-md select-none"
+          v-if="!isStandExpanded && !uiStore.isWebStudioLayout"
+          data-testid="mobile-bottom-tabbar"
+          class="shrink-0 z-30 border-t backdrop-blur-md select-none"
           :style="{
             backgroundColor: 'var(--bg-tabbar)',
             borderColor: 'var(--border-card)',

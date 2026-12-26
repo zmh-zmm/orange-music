@@ -72,6 +72,7 @@ const expandedRangeMode = ref<'37' | '88'>(
   uiStore.isCompactStandViewport ? '37' : '88'
 );
 const desktopRangeMode = ref<'37' | '88'>('88');
+const tabletRangeMode = ref<'37' | '88'>('37');
 const keyboardViewport = ref({ startRatio: 0, endRatio: 1 });
 const paramsSectionFilter = ref<'all' | 'tempo' | 'display' | 'studio'>('all');
 
@@ -149,16 +150,24 @@ const isExpanded = computed(
 
 const activeKeyboardRange = computed<'37' | '88'>(() => {
   if (isExpanded.value) return expandedRangeMode.value;
-  return uiStore.isDesktopLayout ? desktopRangeMode.value : '37';
+  if (uiStore.isDesktopLayout) return desktopRangeMode.value;
+  if (uiStore.isTabletLayout) return tabletRangeMode.value;
+  return '37';
 });
 
 const keyboardRangeModel = computed<'37' | '88'>({
-  get: () => (isExpanded.value ? expandedRangeMode.value : desktopRangeMode.value),
+  get: () => {
+    if (isExpanded.value) return expandedRangeMode.value;
+    if (uiStore.isDesktopLayout) return desktopRangeMode.value;
+    return tabletRangeMode.value;
+  },
   set: (val) => {
     if (isExpanded.value) {
       expandedRangeMode.value = val;
-    } else {
+    } else if (uiStore.isDesktopLayout) {
       desktopRangeMode.value = val;
+    } else {
+      tabletRangeMode.value = val;
     }
   },
 });
@@ -693,8 +702,10 @@ onBeforeUnmount(() => {
     class="flex-1 min-h-0 flex flex-col h-full w-full"
     :class="
       isExpanded
-        ? 'px-2.5 py-1.5 sm:px-4 sm:py-2.5 gap-1.5 sm:gap-2'
-        : 'px-3 py-2.5 gap-2 lg:px-5 lg:py-3 lg:gap-2.5'
+        ? 'px-2.5 py-1.5 sm:px-4 sm:py-2 gap-1.5 sm:gap-2'
+        : uiStore.isWebStudioLayout
+          ? 'px-3 lg:px-5 py-2 lg:py-2.5 gap-2'
+          : 'px-3 py-2.5 gap-2'
     "
   >
     <!-- A. 横屏大谱架极致单行极简顶栏（手机物理横屏自动触发或手动展开大谱架，桌面全屏 lg: 舒展尺度） -->
@@ -811,28 +822,29 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- B. 非全屏态控制：手机竖屏保留两行紧凑控制，>= 1024px 桌面展开为专业声学工具栏 -->
+    <!-- B. 非全屏态控制：平板与桌面统一纤薄单行控制台，仅手机竖屏保留紧凑两行控制 -->
     <template v-else>
-      <!-- B1. >= 1024px 桌面控制台 -->
+      <!-- B1. 平板（768–1023px）与桌面（>=1024px）统一单行网页控制台 -->
       <div
+        v-if="uiStore.isWebStudioLayout"
         data-testid="desktop-practice-toolbar"
-        class="hidden lg:flex lg:flex-nowrap xl:flex-wrap items-center justify-between lg:gap-2 xl:gap-2.5 piano-card lg:px-3 xl:px-4 py-2.5 shrink-0"
+        class="flex flex-nowrap items-center justify-between gap-2 lg:gap-2.5 piano-card px-2.5 lg:px-3.5 py-1.5 shrink-0"
       >
-        <div class="flex items-center lg:gap-2 xl:gap-2.5 min-w-0 flex-1">
+        <div class="flex items-center gap-2 lg:gap-2.5 min-w-0 flex-1">
           <button
             type="button"
-            class="h-10 lg:px-3 xl:px-3.5 rounded-xl flex items-center justify-between gap-2 text-left min-w-[136px] lg:max-w-[196px] xl:max-w-[260px] press-feedback"
+            class="h-8 lg:h-9 px-2.5 lg:px-3 rounded-xl flex items-center justify-between gap-1.5 text-left min-w-[8.5rem] md:max-w-[11.5rem] lg:max-w-[14rem] xl:max-w-[16.5rem] press-feedback"
             :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }"
             @click="showScorePickerSheet = true"
           >
-            <span class="flex items-center gap-2 min-w-0">
+            <span class="flex items-center gap-1.5 min-w-0">
               <Music2 class="w-4 h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
-              <span class="text-[14px] font-semibold truncate">{{ activeScoreTitle }}</span>
+              <span class="text-[0.875rem] font-semibold truncate">{{ activeScoreTitle }}</span>
             </span>
             <ChevronDown class="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
           </button>
 
-          <div class="lg:w-[196px] xl:w-[244px] shrink-0">
+          <div class="w-[10.5rem] lg:w-[12.25rem] xl:w-[15rem] shrink-0">
             <SegmentedControl
               size="sm"
               :model-value="sessionStore.mode"
@@ -843,14 +855,14 @@ onBeforeUnmount(() => {
 
           <div
             v-if="sessionStore.mode === 'practice'"
-            class="hidden xl:flex items-center gap-1 rounded-xl p-1 shrink-0"
+            class="hidden xl:flex items-center gap-1 rounded-xl p-0.5 shrink-0"
             :style="{ backgroundColor: 'var(--bg-subtle)' }"
           >
             <button
               v-for="ratio in [0.7, 0.85, 1.0]"
               :key="`dt-spd-${ratio}`"
               type="button"
-              class="h-8 px-3 rounded-lg text-[13.5px] font-semibold tabular-nums transition-colors press-feedback"
+              class="h-7 px-2.5 rounded-lg text-[0.85rem] font-semibold tabular-nums transition-colors press-feedback"
               :style="
                 isSpeedRatioActive(ratio)
                   ? { backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }
@@ -864,7 +876,7 @@ onBeforeUnmount(() => {
 
           <button
             type="button"
-            class="hidden xl:inline-flex items-center gap-2 h-10 px-3.5 rounded-xl text-[13.5px] font-medium shrink-0 whitespace-nowrap press-feedback"
+            class="hidden xl:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-[0.85rem] font-medium shrink-0 whitespace-nowrap press-feedback"
             :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-body)' }"
             :title="
               isPercussionGuarded && sessionStore.mode !== 'assessment'
@@ -884,10 +896,10 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="flex items-center lg:gap-1.5 xl:gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 lg:gap-2 shrink-0">
           <button
             type="button"
-            class="h-10 lg:px-3 xl:px-4 rounded-xl text-[14px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm press-feedback"
+            class="h-8 lg:h-9 px-3 lg:px-3.5 rounded-xl text-[0.875rem] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm press-feedback"
             :style="{
               backgroundColor:
                 sessionStore.mode === 'assessment' ? '#F59E0B' : 'var(--brand-primary)',
@@ -897,9 +909,9 @@ onBeforeUnmount(() => {
           >
             <Pause
               v-if="sessionStore.isSessionActive && !sessionStore.isPaused"
-              class="w-4 h-4 fill-current"
+              class="w-3.5 h-3.5 fill-current"
             />
-            <Play v-else class="w-4 h-4 fill-current" />
+            <Play v-else class="w-3.5 h-3.5 fill-current" />
             <span>
               {{
                 sessionStore.isSessionActive
@@ -916,7 +928,7 @@ onBeforeUnmount(() => {
           <button
             v-if="sessionStore.isSessionActive || sessionStore.currentStepIndex > 0"
             type="button"
-            class="w-10 h-10 rounded-xl flex items-center justify-center press-feedback"
+            class="w-8 h-8 lg:w-9 lg:h-9 rounded-xl flex items-center justify-center press-feedback"
             :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }"
             :aria-label="msg.practice.restartTitle"
             :title="msg.practice.restartTitle"
@@ -928,7 +940,7 @@ onBeforeUnmount(() => {
           <button
             v-if="sessionStore.mode === 'assessment' && sessionStore.isSessionActive && !deviceStore.mockPlaying"
             type="button"
-            class="h-10 px-4 rounded-xl text-[14px] font-bold bg-amber-400 text-[#1C1917] inline-flex items-center gap-1.5 press-feedback"
+            class="h-8 lg:h-9 px-3 rounded-xl text-[0.875rem] font-bold bg-amber-400 text-[#1C1917] inline-flex items-center gap-1.5 whitespace-nowrap press-feedback"
             @click="sessionStore.stopSession(true)"
           >
             <Flag class="w-4 h-4" />
@@ -938,7 +950,7 @@ onBeforeUnmount(() => {
           <button
             v-else
             type="button"
-            class="h-10 px-3.5 rounded-xl text-[13.5px] font-semibold border inline-flex items-center gap-1.5 press-feedback"
+            class="h-8 lg:h-9 px-2.5 lg:px-3 rounded-xl text-[0.85rem] font-semibold border inline-flex items-center gap-1.5 whitespace-nowrap press-feedback"
             :style="
               deviceStore.mockPlaying
                 ? { backgroundColor: '#DC2626', borderColor: 'transparent', color: '#FFFFFF' }
@@ -953,7 +965,7 @@ onBeforeUnmount(() => {
           <button
             v-if="sessionStore.mode === 'practice'"
             type="button"
-            class="w-10 h-10 rounded-xl flex items-center justify-center press-feedback"
+            class="w-8 h-8 lg:w-9 lg:h-9 rounded-xl flex items-center justify-center press-feedback"
             :style="
               showQuickGuide
                 ? { backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }
@@ -964,23 +976,23 @@ onBeforeUnmount(() => {
             :title="msg.practice.guideAria"
             @click="toggleQuickGuide"
           >
-            <HelpCircle class="w-[18px] h-[18px]" />
+            <HelpCircle class="w-4 h-4" />
           </button>
 
           <button
             type="button"
-            class="w-10 h-10 rounded-xl flex items-center justify-center press-feedback"
+            class="w-8 h-8 lg:w-9 lg:h-9 rounded-xl flex items-center justify-center press-feedback"
             :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }"
             :aria-label="msg.practice.paramsAria"
             :title="msg.practice.paramsAria"
             @click="showParamsSheet = true"
           >
-            <SlidersHorizontal class="w-[18px] h-[18px]" />
+            <SlidersHorizontal class="w-4 h-4" />
           </button>
 
           <button
             type="button"
-            class="h-10 lg:px-3 xl:px-4 rounded-xl inline-flex items-center gap-1.5 text-[14px] font-bold whitespace-nowrap press-feedback"
+            class="h-8 lg:h-9 px-2.5 lg:px-3.5 rounded-xl inline-flex items-center gap-1.5 text-[0.875rem] font-bold whitespace-nowrap press-feedback"
             :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }"
             :aria-label="msg.practice.focusFullscreenBtn"
             @click="uiStore.setMusicStandExpanded(true)"
@@ -991,8 +1003,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- B2. < 1024px 手机端顶部两行控制 -->
-      <div class="lg:hidden space-y-1.5 shrink-0">
+      <!-- B2. 仅手机竖屏顶部两行控制 -->
+      <div v-else class="space-y-1.5 shrink-0">
       <div class="flex items-center gap-2 shrink-0">
         <button
           type="button"
@@ -1286,7 +1298,7 @@ onBeforeUnmount(() => {
       :expected-next-notes="sessionStore.expectedNextNotes"
       :last-feedback="sessionStore.lastFeedback"
       :range-mode="activeKeyboardRange"
-      :is-expanded="isExpanded || uiStore.isDesktopLayout"
+      :is-expanded="isExpanded || uiStore.isWebStudioLayout"
       :enable-low-key-shortcuts="libraryStore.settings.enableLowKeyShortcuts"
       :idle-prompt-active="idlePromptActive"
       :show-black-key-labels="uiStore.showBlackKeyLabels"
@@ -1358,8 +1370,12 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 手机壳态底部双主行动栏（桌面端已上提至单行顶部工具栏） -->
-    <div v-if="!isExpanded" class="lg:hidden flex items-center gap-2 shrink-0 pt-0.5">
+    <!-- 手机壳态底部双主行动栏（平板与桌面端均已上提至单行顶部控制台） -->
+    <div
+      v-if="!isExpanded && !uiStore.isWebStudioLayout"
+      data-testid="mobile-practice-action-bar"
+      class="flex items-center gap-2 shrink-0 pt-0.5"
+    >
       <button
         type="button"
         class="flex-1 h-11 rounded-2xl text-[13px] font-semibold flex items-center justify-center gap-1.5 shadow-sm press-feedback"
@@ -1912,9 +1928,9 @@ onBeforeUnmount(() => {
           {{ msg.practice.assessRuleNote }}
         </div>
 
-        <!-- 键盘键数切换（大谱架与桌面宽屏默认/支持 88 键与 37 键自由切换） -->
+        <!-- 键盘键数切换（大谱架、平板与桌面宽屏支持 37 键与 88 键自由切换） -->
         <div
-          v-if="isExpanded || uiStore.isDesktopLayout"
+          v-if="isExpanded || uiStore.isWebStudioLayout"
           v-show="paramsSectionFilter === 'all' || paramsSectionFilter === 'display'"
           class="rounded-2xl p-3.5 lg:p-4 space-y-2"
           :style="{ backgroundColor: 'var(--bg-subtle)' }"

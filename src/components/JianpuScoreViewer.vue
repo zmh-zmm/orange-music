@@ -148,7 +148,14 @@ const visibleMeasures = computed<JianpuMeasure[]>(() => {
 const scaleStyle = computed(() => {
   const factor = Math.max(0.85, Math.min(1.25, props.zoom));
   const vw = uiStore.viewportWidth;
-  let basePx = vw >= 1536 ? 24 : vw >= 1280 ? 22 : vw >= 1024 ? 20 : 14;
+  let basePx =
+    vw >= 1680
+      ? 21
+      : vw >= 1024
+        ? 19
+        : vw >= 768 && !uiStore.isCompactLandscape
+          ? 17
+          : 15;
   // 常规多行视奏下，若容器可用高度较紧凑，温和收窄字号确保同时完整展示 ≥2 行简谱
   if (!props.isExpanded && containerHeightPx.value > 0 && containerHeightPx.value < 310) {
     const heightCap = containerHeightPx.value < 230 ? 13 : containerHeightPx.value < 270 ? 15 : 18;
@@ -517,9 +524,9 @@ onBeforeUnmount(() => {
       color: '#1C1917',
     }"
   >
-    <!-- 顶部极简纸感谱眉栏（全端保持单行紧凑 42px，竖屏隐藏冗余拍号与 0/0 徽章） -->
+    <!-- 顶部极简纸感谱眉栏（平板/桌面随根字号紧凑释放曲谱纵向视野） -->
     <div
-      class="flex items-center justify-between gap-1.5 border-b text-[12px] lg:text-[13px] select-none shrink-0 flex-nowrap min-h-[42px] px-2.5 py-1 lg:px-4 lg:py-1.5"
+      class="flex items-center justify-between gap-1.5 border-b text-[12px] md:text-[0.8125rem] select-none shrink-0 flex-nowrap min-h-[42px] md:min-h-[2.35rem] px-2.5 py-1 md:py-0.5 lg:px-3.5"
       :style="{
         backgroundColor: 'var(--paper-header)',
         borderColor: 'var(--paper-border)',
@@ -943,8 +950,8 @@ onBeforeUnmount(() => {
     <!-- 长曲迷你小节定位进度条（>= 16 小节且练习模式下可拖跳小节） -->
     <div
       v-if="score && score.totalMeasures >= 16 && canSeek"
-      class="flex items-center gap-2 border-t px-3 lg:px-4 shrink-0 select-none"
-      :class="isExpanded ? 'h-7 lg:h-8' : 'h-8 lg:h-9'"
+      class="flex items-center gap-2 border-t px-3 lg:px-3.5 shrink-0 select-none"
+      :class="isExpanded ? 'h-7 md:h-[1.85rem]' : 'h-8 md:h-[2rem]'"
       :style="{
         backgroundColor: 'var(--paper-header)',
         borderColor: 'var(--paper-border)',

@@ -102,7 +102,7 @@ describe('v0.9.2 Practice-First Responsive, Solution A & Visual Hygiene', () => 
       },
     });
     const desktopWrap = desktopWrapper.get('[data-testid="jianpu-measures-wrap"]');
-    expect(desktopWrap.attributes('style')).toContain('font-size: 22px');
+    expect(desktopWrap.attributes('style')).toContain('font-size: 19px');
     desktopWrapper.unmount();
 
     const jianpuSrc = readFileSync(resolve(ROOT, 'src/components/JianpuScoreViewer.vue'), 'utf8');

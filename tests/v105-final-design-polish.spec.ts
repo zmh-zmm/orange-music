@@ -142,7 +142,7 @@ describe('v1.0.5 Final Design Polish & Accessibility Verification', () => {
     const toastEl = document.body.querySelector('[data-testid="app-toast"]') as HTMLElement | null;
     expect(toastEl).toBeTruthy();
     expect(toastEl?.getAttribute('data-placement')).toBe('desktop-top-right');
-    expect(toastEl?.style.top).toBe('76px');
+    expect(toastEl?.style.top).toBe('4.25rem');
     expect(toastEl?.style.bottom).toBe('');
     wrapper.unmount();
   });
@@ -246,11 +246,11 @@ describe('v1.0.5 Final Design Polish & Accessibility Verification', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.0.6');
-    expect(APP_CONFIG.version).toBe('v1.0.6');
-    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.0.6');
-    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.0.6');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.0.6');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.0.6');
+    expect(pkg.version).toBe('1.0.7');
+    expect(APP_CONFIG.version).toBe('v1.0.7');
+    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.0.7');
+    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.0.7');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.0.7');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.0.7');
   });
 });

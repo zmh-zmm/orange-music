@@ -412,9 +412,9 @@ function onFileChange(e: Event): void {
       @change="onFileChange"
     />
 
-    <!-- >= 1024px 桌面/大屏平板：Oil® 风格居中单栏杂志中轴主页 -->
+    <!-- >= 768px 平板（非手机自然横屏）与桌面：统一「网页工作室版」Oil® 居中单栏杂志中轴主页 -->
     <DesktopEditorialHome
-      v-if="uiStore.isDesktopLayout"
+      v-if="uiStore.isWebStudioLayout"
       :is-dragging-files="isDragging"
       :highlight-import="highlightImport"
       :imported-seq="importedSwitchSeq"

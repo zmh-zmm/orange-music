@@ -284,7 +284,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="w-full lg:w-[84%] xl:w-[78%] 2xl:w-[74%] lg:max-w-[1640px] mx-auto px-3.5 lg:px-6 xl:px-8 py-3.5 lg:py-6 space-y-4 lg:space-y-5">
+  <div class="w-full md:w-[94%] lg:w-[84%] xl:w-[78%] 2xl:w-[74%] max-w-[1640px] mx-auto px-3.5 md:px-5 lg:px-6 xl:px-8 py-3.5 md:py-4 lg:py-5 space-y-4">
     <!-- 无框轻盈顶部返回摘要头（留白与排版分层） -->
     <div class="px-1 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2 lg:gap-3 min-w-0">
@@ -343,8 +343,8 @@ onBeforeUnmount(() => {
       </p>
     </div>
 
-    <!-- C 端演奏档案卡片列表（宽屏 2 列 / 超宽 3 列排布） -->
-    <div v-else class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3 lg:gap-4 xl:gap-5">
+    <!-- C 端演奏档案卡片列表（平板与桌面 2 列 / 超宽 3 列排布） -->
+    <div v-else class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3 md:gap-4 xl:gap-5">
       <article
         v-for="rec in filteredRecordings"
         :key="rec.id"
@@ -497,14 +497,14 @@ onBeforeUnmount(() => {
           <button
             type="button"
             data-testid="recording-export-btn"
-            class="w-10 h-10 lg:w-auto lg:px-3.5 rounded-xl text-xs lg:text-[14px] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 press-feedback focus-ring"
+            class="w-10 h-10 md:w-auto md:px-3.5 rounded-xl text-xs md:text-[0.875rem] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 press-feedback focus-ring"
             :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }"
             :aria-label="msg.recordings.exportAria"
             :title="msg.recordings.exportBtn"
             @click="openExportSheet(rec)"
           >
             <Download class="w-4 h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
-            <span class="hidden lg:inline">{{ msg.recordings.exportBtn }}</span>
+            <span class="hidden md:inline">{{ msg.recordings.exportBtn }}</span>
           </button>
 
           <button

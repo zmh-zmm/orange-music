@@ -283,7 +283,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     data-testid="ear-training-view"
-    class="w-full lg:w-[84%] xl:w-[78%] 2xl:w-[72%] lg:max-w-[1520px] mx-auto px-3.5 sm:px-5 lg:px-0 py-4 lg:py-8 space-y-4 lg:space-y-6"
+    class="w-full md:w-[94%] lg:w-[84%] xl:w-[78%] 2xl:w-[72%] max-w-[1520px] mx-auto px-3.5 sm:px-5 lg:px-0 py-4 md:py-5 lg:py-6 space-y-4 lg:space-y-5"
   >
     <!-- 顶部页眉 + 统计战绩条 -->
     <div class="flex flex-wrap items-end justify-between gap-3">
@@ -520,9 +520,9 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- 底部全硬件交互键盘 -->
+    <!-- 底部全硬件交互键盘（平板默认 37 键且支持 37/88 自由切换） -->
     <div class="space-y-2">
-      <div class="hidden lg:flex items-center justify-end gap-2">
+      <div v-if="uiStore.isWebStudioLayout" class="flex items-center justify-end gap-2">
         <span class="text-xs font-semibold text-[var(--text-muted)]">
           {{ msg.ear.pianoRangeLabel }}
         </span>
@@ -541,8 +541,8 @@ onBeforeUnmount(() => {
         mode="practice"
         :expected-next-notes="[]"
         :last-feedback="lastFeedback"
-        :range-mode="uiStore.isDesktopLayout ? keyboardRange : '37'"
-        :is-expanded="uiStore.isDesktopLayout"
+        :range-mode="uiStore.isWebStudioLayout ? keyboardRange : '37'"
+        :is-expanded="uiStore.isWebStudioLayout"
         :show-black-key-labels="uiStore.showBlackKeyLabels"
       />
     </div>

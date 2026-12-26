@@ -21,14 +21,14 @@ const toneAccent = computed(() => {
 });
 
 const placement = computed<'desktop-top-right' | 'stand-top' | 'mobile-bottom'>(() => {
-  if (uiStore.isDesktopLayout) return 'desktop-top-right';
+  if (uiStore.isWebStudioLayout) return 'desktop-top-right';
   if (uiStore.musicStandExpanded || uiStore.isCompactLandscape) return 'stand-top';
   return 'mobile-bottom';
 });
 
 const wrapperStyle = computed((): Record<string, string> => {
   if (placement.value === 'desktop-top-right') {
-    return { top: '76px', right: '24px', left: '24px' };
+    return { top: '4.25rem', right: '1.5rem', left: '1.5rem' };
   }
   if (placement.value === 'stand-top') {
     return { top: '52px', left: '16px', right: '16px' };

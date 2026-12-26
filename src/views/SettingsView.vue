@@ -224,18 +224,18 @@ async function confirmClearAll(): Promise<void> {
 </script>
 
 <template>
-  <div class="w-full lg:w-[84%] xl:w-[78%] 2xl:w-[74%] lg:max-w-[1640px] mx-auto px-3.5 md:px-6 xl:px-8 py-3.5 lg:py-6 space-y-4 lg:space-y-5">
+  <div class="w-full md:w-[94%] lg:w-[84%] xl:w-[78%] 2xl:w-[74%] max-w-[1640px] mx-auto px-3.5 md:px-5 lg:px-6 xl:px-8 py-3.5 md:py-4 lg:py-5 space-y-4">
     <!-- 无框页面标题 -->
     <div class="px-1">
-      <h1 class="text-[18px] lg:font-display lg:text-[26px] font-bold tracking-tight text-[var(--text-main)]">
+      <h1 class="text-[18px] md:font-display md:text-[1.5rem] lg:text-[1.625rem] font-bold tracking-tight text-[var(--text-main)]">
         {{ msg.settings.pageTitle }}
       </h1>
-      <p class="text-xs lg:text-[15px] text-[var(--text-body)] mt-0.5">
+      <p class="text-xs md:text-[0.9rem] text-[var(--text-body)] mt-0.5">
         {{ msg.settings.pageSubtitle }}
       </p>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-5 lg:items-start">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 lg:gap-5 md:items-start">
       <div class="space-y-4">
 
     <!-- 1. 个人档案卡（input 16px 防 iOS 聚焦放大） -->
@@ -270,7 +270,7 @@ async function confirmClearAll(): Promise<void> {
               :value="libraryStore.settings.userName"
               :aria-label="msg.settings.nicknameLabel"
               :placeholder="msg.settings.nicknamePlaceholder"
-              class="flex-1 min-w-0 bg-transparent text-[16px] font-medium focus:outline-none focus-visible:outline-none text-[var(--text-main)]"
+              class="flex-1 min-w-0 bg-transparent text-[16px] md:text-[0.95rem] font-medium focus:outline-none focus-visible:outline-none text-[var(--text-main)]"
               @change="
                 saveProfileField(
                   {
@@ -337,7 +337,7 @@ async function confirmClearAll(): Promise<void> {
                 inputmode="numeric"
                 :value="libraryStore.settings.dailyGoalMinutes"
                 :aria-label="msg.settings.dailyGoalAria"
-                class="no-spinner w-12 rounded-lg py-0.5 text-center text-[15px] font-semibold tabular-nums focus:outline-none focus-visible:outline-none text-[var(--text-main)]"
+                class="no-spinner w-12 rounded-lg py-0.5 text-center text-[16px] md:text-[0.95rem] font-semibold tabular-nums focus:outline-none focus-visible:outline-none text-[var(--text-main)]"
                 :style="{ backgroundColor: 'var(--bg-subtle)' }"
                 :title="msg.settings.dailyGoalAria"
                 @change="
