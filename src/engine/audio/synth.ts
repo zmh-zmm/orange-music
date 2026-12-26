@@ -1,6 +1,7 @@
 import type { InstrumentId } from '../../config/audio';
 import { safeFetchArrayBuffer } from '../net/safe-fetch';
 import { sharedMobileAudioUnlocker } from './mobile-audio-unlock';
+import { schedulePercussionHit } from './percussion-kit';
 
 /**
  * Web Audio 多音色物理合成发声引擎（纯 TS，零外部依赖）
@@ -13,6 +14,7 @@ import { sharedMobileAudioUnlocker } from './mobile-audio-unlock';
 interface ActiveVoice {
   stop: (immediate?: boolean) => void;
   sustained: boolean;
+  channelId: string;
 }
 
 export function midiToFrequency(midi: number): number {
@@ -27,11 +29,9 @@ export class PianoSynthEngine {
   private compressor: DynamicsCompressorNode | null = null;
   private sampleBuffers = new Map<number, AudioBuffer>();
   private activeVoices = new Map<string, ActiveVoice>();
-  private noiseBuffer: AudioBuffer | null = null;
-
   private muted = false;
   private masterVolume = 0.72;
-  private sustainPedalDown = false;
+  private sustainByChannel = new Map<string, boolean>();
 
   /**
    * 允许上层 InstrumentEngine 注入共享 AudioContext 与混响总线入口节点，
@@ -145,12 +145,12 @@ export class PianoSynthEngine {
     }
   }
 
-  setSustain(down: boolean): void {
-    const wasDown = this.sustainPedalDown;
-    this.sustainPedalDown = down;
+  setSustain(down: boolean, channelId = 'live'): void {
+    const wasDown = this.sustainByChannel.get(channelId) ?? false;
+    this.sustainByChannel.set(channelId, down);
     if (wasDown && !down) {
       for (const [key, voice] of this.activeVoices.entries()) {
-        if (voice.sustained) {
+        if (voice.channelId === channelId && voice.sustained) {
           voice.stop(false);
           this.activeVoices.delete(key);
         }
@@ -163,7 +163,8 @@ export class PianoSynthEngine {
     velocity = 88,
     timbre: InstrumentId = 'grand_piano',
     gainScale = 1.0,
-    voiceKey = String(midi)
+    voiceKey = String(midi),
+    channelId = 'live'
   ): void {
     if (this.muted || velocity <= 0) return;
     const ctx = this.ensureContext();
@@ -179,56 +180,76 @@ export class PianoSynthEngine {
     if (timbre === 'grand_piano') {
       const sample = this.sampleBuffers.get(midi);
       if (sample) {
-        this.playSampleVoice(ctx, outNode, voiceKey, velocity, sample, gainScale);
+        this.playSampleVoice(ctx, outNode, voiceKey, velocity, sample, gainScale, channelId);
         return;
       }
     }
 
     if (timbre === 'percussion') {
-      this.playPercussionSynthVoice(ctx, outNode, voiceKey, midi, velocity, gainScale);
+      this.playPercussionSynthVoice(ctx, outNode, voiceKey, midi, velocity, gainScale, channelId);
       return;
     }
 
     if (timbre === 'electric_piano') {
-      this.playElectricPianoVoice(ctx, outNode, voiceKey, midi, velocity, gainScale);
+      this.playElectricPianoVoice(ctx, outNode, voiceKey, midi, velocity, gainScale, channelId);
       return;
     }
 
     if (timbre === 'strings') {
-      this.playStringsVoice(ctx, outNode, voiceKey, midi, velocity, gainScale);
+      this.playStringsVoice(ctx, outNode, voiceKey, midi, velocity, gainScale, channelId);
       return;
     }
 
     if (timbre === 'organ') {
-      this.playOrganVoice(ctx, outNode, voiceKey, midi, velocity, gainScale);
+      this.playOrganVoice(ctx, outNode, voiceKey, midi, velocity, gainScale, channelId);
       return;
     }
 
     if (timbre === 'celesta') {
-      this.playCelestaVoice(ctx, outNode, voiceKey, midi, velocity, gainScale);
+      this.playCelestaVoice(ctx, outNode, voiceKey, midi, velocity, gainScale, channelId);
       return;
     }
 
-    this.playSynthesizedPianoVoice(ctx, outNode, voiceKey, midi, velocity, gainScale);
+    this.playSynthesizedPianoVoice(ctx, outNode, voiceKey, midi, velocity, gainScale, channelId);
   }
 
-  noteOff(midi: number, voiceKey?: string): void {
+  noteOff(midi: number, voiceKey?: string, channelId = 'live'): void {
     if (voiceKey) {
-      this.releaseVoiceKey(voiceKey);
+      this.releaseVoiceKey(voiceKey, channelId);
       return;
     }
     const prefix = `${midi}:`;
-    for (const key of Array.from(this.activeVoices.keys())) {
+    for (const [key, voice] of Array.from(this.activeVoices.entries())) {
+      if (voice.channelId !== channelId) continue;
       if (key === String(midi) || key.startsWith(prefix)) {
-        this.releaseVoiceKey(key);
+        this.releaseVoiceKey(key, channelId);
       }
     }
   }
 
-  private releaseVoiceKey(voiceKey: string): void {
+  releaseGroupPrefix(groupPrefix: string, channelId = 'live'): void {
+    for (const [key, voice] of Array.from(this.activeVoices.entries())) {
+      if (voice.channelId !== channelId) continue;
+      if (key === groupPrefix || key.startsWith(`${groupPrefix}:`)) {
+        this.releaseVoiceKey(key, channelId);
+      }
+    }
+  }
+
+  stopChannel(channelId: string, immediate = true): void {
+    for (const [key, voice] of Array.from(this.activeVoices.entries())) {
+      if (voice.channelId === channelId) {
+        voice.stop(immediate);
+        this.activeVoices.delete(key);
+      }
+    }
+    this.sustainByChannel.delete(channelId);
+  }
+
+  private releaseVoiceKey(voiceKey: string, channelId: string): void {
     const voice = this.activeVoices.get(voiceKey);
     if (!voice) return;
-    if (this.sustainPedalDown) {
+    if (this.sustainByChannel.get(channelId)) {
       voice.sustained = true;
       return;
     }
@@ -244,10 +265,10 @@ export class PianoSynthEngine {
   ): void {
     if (this.muted) return;
     const key = `demo:${midi}`;
-    this.noteOn(midi, velocity, timbre, 1.0, key);
+    this.noteOn(midi, velocity, timbre, 1.0, key, 'demo');
     if (typeof window !== 'undefined') {
       window.setTimeout(() => {
-        this.releaseVoiceKey(key);
+        this.releaseVoiceKey(key, 'demo');
       }, Math.max(80, durationSec * 1000));
     }
   }
@@ -257,7 +278,7 @@ export class PianoSynthEngine {
       voice.stop(immediate);
     }
     this.activeVoices.clear();
-    this.sustainPedalDown = false;
+    this.sustainByChannel.clear();
   }
 
   dispose(): void {
@@ -277,7 +298,8 @@ export class PianoSynthEngine {
     voiceKey: string,
     velocity: number,
     buffer: AudioBuffer,
-    gainScale: number
+    gainScale: number,
+    channelId: string
   ): void {
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
@@ -302,7 +324,7 @@ export class PianoSynthEngine {
       }
     };
 
-    this.activeVoices.set(voiceKey, { stop, sustained: false });
+    this.activeVoices.set(voiceKey, { stop, sustained: false, channelId });
   }
 
   private playSynthesizedPianoVoice(
@@ -311,7 +333,8 @@ export class PianoSynthEngine {
     voiceKey: string,
     midi: number,
     velocity: number,
-    gainScale: number
+    gainScale: number,
+    channelId: string
   ): void {
     const now = ctx.currentTime;
     const freq = midiToFrequency(midi);
@@ -378,7 +401,7 @@ export class PianoSynthEngine {
     osc3.stop(autoStopAt);
     hammerOsc.stop(now + 0.035);
 
-    this.registerVoiceStopper(voiceKey, ctx, voiceGain, [osc1, osc2, osc3], 0.22);
+    this.registerVoiceStopper(voiceKey, ctx, voiceGain, [osc1, osc2, osc3], 0.22, channelId);
   }
 
   private playElectricPianoVoice(
@@ -387,7 +410,8 @@ export class PianoSynthEngine {
     voiceKey: string,
     midi: number,
     velocity: number,
-    gainScale: number
+    gainScale: number,
+    channelId: string
   ): void {
     const now = ctx.currentTime;
     const freq = midiToFrequency(midi);
@@ -432,7 +456,7 @@ export class PianoSynthEngine {
     modOsc.stop(now + 0.3);
     warmHarm.stop(now + 2.4);
 
-    this.registerVoiceStopper(voiceKey, ctx, voiceGain, [carrier, warmHarm], 0.25);
+    this.registerVoiceStopper(voiceKey, ctx, voiceGain, [carrier, warmHarm], 0.25, channelId);
   }
 
   private playStringsVoice(
@@ -441,7 +465,8 @@ export class PianoSynthEngine {
     voiceKey: string,
     midi: number,
     velocity: number,
-    gainScale: number
+    gainScale: number,
+    channelId: string
   ): void {
     const now = ctx.currentTime;
     const freq = midiToFrequency(midi);
@@ -478,7 +503,7 @@ export class PianoSynthEngine {
     oscA.stop(now + 8);
     oscB.stop(now + 8);
 
-    this.registerVoiceStopper(voiceKey, ctx, voiceGain, [oscA, oscB], 0.42);
+    this.registerVoiceStopper(voiceKey, ctx, voiceGain, [oscA, oscB], 0.42, channelId);
   }
 
   private playOrganVoice(
@@ -487,7 +512,8 @@ export class PianoSynthEngine {
     voiceKey: string,
     midi: number,
     velocity: number,
-    gainScale: number
+    gainScale: number,
+    channelId: string
   ): void {
     const now = ctx.currentTime;
     const freq = midiToFrequency(midi);
@@ -516,7 +542,7 @@ export class PianoSynthEngine {
     });
 
     voiceGain.connect(outNode);
-    this.registerVoiceStopper(voiceKey, ctx, voiceGain, oscs, 0.08);
+    this.registerVoiceStopper(voiceKey, ctx, voiceGain, oscs, 0.08, channelId);
   }
 
   private playCelestaVoice(
@@ -525,7 +551,8 @@ export class PianoSynthEngine {
     voiceKey: string,
     midi: number,
     velocity: number,
-    gainScale: number
+    gainScale: number,
+    channelId: string
   ): void {
     const now = ctx.currentTime;
     const freq = midiToFrequency(midi);
@@ -558,24 +585,7 @@ export class PianoSynthEngine {
     osc1.stop(now + 1.5);
     osc2.stop(now + 0.4);
 
-    this.registerVoiceStopper(voiceKey, ctx, voiceGain, [osc1, osc2], 0.18);
-  }
-
-  private ensureNoiseBuffer(ctx: AudioContext): AudioBuffer | null {
-    if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
-      return this.noiseBuffer;
-    }
-    if (typeof ctx.createBuffer !== 'function') return null;
-    const length = Math.max(1, Math.round(ctx.sampleRate * 0.5));
-    const buf = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    let seed = 0x51a97f3b;
-    for (let i = 0; i < length; i++) {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      data[i] = (seed / 0xffffffff) * 2 - 1;
-    }
-    this.noiseBuffer = buf;
-    return buf;
+    this.registerVoiceStopper(voiceKey, ctx, voiceGain, [osc1, osc2], 0.18, channelId);
   }
 
   private playPercussionSynthVoice(
@@ -584,134 +594,11 @@ export class PianoSynthEngine {
     voiceKey: string,
     midi: number,
     velocity: number,
-    gainScale: number
+    gainScale: number,
+    channelId: string
   ): void {
-    const now = ctx.currentTime;
-    const velNorm = Math.max(0.15, Math.min(1, velocity / 127));
-    const slot = ((midi % 12) + 12) % 12;
-
-    const voiceGain = ctx.createGain();
-    voiceGain.connect(outNode);
-    const stoppables: AudioScheduledSourceNode[] = [];
-    const noiseBuf = this.ensureNoiseBuffer(ctx);
-
-    const spawnNoiseBurst = (
-      filterType: BiquadFilterType,
-      cutoffHz: number,
-      qVal: number,
-      peakGain: number,
-      decaySec: number
-    ) => {
-      if (!noiseBuf || typeof ctx.createBufferSource !== 'function') return;
-      const src = ctx.createBufferSource();
-      src.buffer = noiseBuf;
-      const filter = ctx.createBiquadFilter();
-      filter.type = filterType;
-      filter.frequency.setValueAtTime(cutoffHz, now);
-      filter.Q.value = qVal;
-      const nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(peakGain, now);
-      nGain.gain.exponentialRampToValueAtTime(0.0005, now + decaySec);
-      src.connect(filter);
-      filter.connect(nGain);
-      nGain.connect(voiceGain);
-      src.start(now);
-      src.stop(now + decaySec + 0.03);
-      stoppables.push(src);
-    };
-
-    if (slot === 0 || slot === 6 || slot === 9) {
-      // Kick variants (Classic Acoustic / Warm Analog Pulse / Deep Electro Punch)
-      const startFreq = slot === 6 ? 128 : slot === 9 ? 165 : 148;
-      const endFreq = slot === 6 ? 48 : slot === 9 ? 42 : 46;
-      const dur = slot === 6 ? 0.24 : 0.3;
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(startFreq, now);
-      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.11);
-      voiceGain.gain.setValueAtTime(0.5 * velNorm * gainScale, now);
-      voiceGain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
-      osc.connect(voiceGain);
-      osc.start(now);
-      osc.stop(now + dur + 0.02);
-      stoppables.push(osc);
-      spawnNoiseBurst('lowpass', 1800, 0.7, 0.12 * velNorm * gainScale, 0.025);
-      this.registerVoiceStopper(voiceKey, ctx, voiceGain, stoppables, 0.05);
-      return;
-    }
-
-    if (slot === 1 || slot === 7 || slot === 10) {
-      // Snare / Rim Clap / Electro Snare
-      const bodyStart = slot === 7 ? 225 : slot === 10 ? 205 : 185;
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(bodyStart, now);
-      osc.frequency.exponentialRampToValueAtTime(92, now + 0.085);
-      const bodyGain = ctx.createGain();
-      bodyGain.gain.setValueAtTime(0.32 * velNorm * gainScale, now);
-      bodyGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
-      osc.connect(bodyGain);
-      bodyGain.connect(voiceGain);
-      osc.start(now);
-      osc.stop(now + 0.18);
-      stoppables.push(osc);
-
-      voiceGain.gain.setValueAtTime(1, now);
-      spawnNoiseBurst(
-        'bandpass',
-        slot === 7 ? 2600 : 2100,
-        0.9,
-        0.42 * velNorm * gainScale,
-        slot === 10 ? 0.22 : 0.17
-      );
-      this.registerVoiceStopper(voiceKey, ctx, voiceGain, stoppables, 0.04);
-      return;
-    }
-
-    if (slot === 2 || slot === 8 || slot === 11) {
-      // Closed Hi-Hat / Open Hi-Hat / Ride Shimmer
-      const decay = slot === 11 ? 0.34 : slot === 8 ? 0.26 : 0.075;
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(slot === 11 ? 820 : 640, now);
-      const metalFilter = ctx.createBiquadFilter();
-      metalFilter.type = 'highpass';
-      metalFilter.frequency.setValueAtTime(2800, now);
-      const metalGain = ctx.createGain();
-      metalGain.gain.setValueAtTime(0.08 * velNorm * gainScale, now);
-      metalGain.gain.exponentialRampToValueAtTime(0.0005, now + decay * 0.7);
-      osc.connect(metalFilter);
-      metalFilter.connect(metalGain);
-      metalGain.connect(voiceGain);
-      osc.start(now);
-      osc.stop(now + decay + 0.02);
-      stoppables.push(osc);
-
-      voiceGain.gain.setValueAtTime(1, now);
-      spawnNoiseBurst('highpass', slot === 11 ? 4200 : 5600, 0.8, 0.26 * velNorm * gainScale, decay);
-      this.registerVoiceStopper(voiceKey, ctx, voiceGain, stoppables, 0.03);
-      return;
-    }
-
-    // Slots 3, 4, 5 -> Hi / Mid / Low Toms
-    const tomFreqMap: Record<number, [number, number]> = {
-      3: [235, 132],
-      4: [176, 98],
-      5: [132, 72],
-    };
-    const [hiF, loF] = tomFreqMap[slot] ?? [165, 92];
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(hiF, now);
-    osc.frequency.exponentialRampToValueAtTime(loF, now + 0.14);
-    voiceGain.gain.setValueAtTime(0.36 * velNorm * gainScale, now);
-    voiceGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.24);
-    osc.connect(voiceGain);
-    osc.start(now);
-    osc.stop(now + 0.26);
-    stoppables.push(osc);
-    spawnNoiseBurst('bandpass', hiF * 3.2, 1.1, 0.09 * velNorm * gainScale, 0.045);
-    this.registerVoiceStopper(voiceKey, ctx, voiceGain, stoppables, 0.04);
+    const hit = schedulePercussionHit(ctx, outNode, midi, velocity, ctx.currentTime, gainScale);
+    this.registerVoiceStopper(voiceKey, ctx, hit.voiceGain, hit.stoppables, hit.releaseSec, channelId);
   }
 
   private registerVoiceStopper(
@@ -719,7 +606,8 @@ export class PianoSynthEngine {
     ctx: AudioContext,
     voiceGain: GainNode,
     oscs: AudioScheduledSourceNode[],
-    releaseSec: number
+    releaseSec: number,
+    channelId = 'live'
   ): void {
     let stopped = false;
     const stop = (immediate = false) => {
@@ -740,6 +628,6 @@ export class PianoSynthEngine {
       }
     };
 
-    this.activeVoices.set(voiceKey, { stop, sustained: false });
+    this.activeVoices.set(voiceKey, { stop, sustained: false, channelId });
   }
 }

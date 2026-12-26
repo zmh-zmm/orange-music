@@ -149,14 +149,16 @@ function stopPlayback(): void {
   playingId.value = null;
   playbackProgressMs.value = 0;
   activePlaybackMidis.value = new Set();
+  engineRuntime.instrument.clearPinnedPlaybackInstruments();
   engineRuntime.instrument.stopAll(true);
   engineRuntime.instrument.setReverbPreset(instrumentStore.reverbPreset);
   engineRuntime.instrument.setReverbWet(instrumentStore.reverbWet);
+  engineRuntime.instrument.setToneProfile(instrumentStore.toneProfile);
   engineRuntime.instrument.setForceGrandPianoOnly(false);
   deviceStore.setAudioAllowed(true);
 }
 
-function startPlayback(session: RecordingSession): void {
+async function startPlayback(session: RecordingSession): Promise<void> {
   if (playingId.value === session.id) {
     stopPlayback();
     return;
@@ -165,16 +167,33 @@ function startPlayback(session: RecordingSession): void {
 
   playingId.value = session.id;
   playbackProgressMs.value = 0;
-  playStartEpoch = performance.now();
 
   const meta = session.instrumentMeta;
-  const isFreestyle = meta?.kind === 'freestyle';
+  const isFreestyle = isFreeplayRecording(session);
   engineRuntime.instrument.setForceGrandPianoOnly(false);
   engineRuntime.instrument.setReverbPreset(meta?.reverbPreset ?? instrumentStore.reverbPreset);
   engineRuntime.instrument.setReverbWet(meta?.reverbWet ?? instrumentStore.reverbWet);
+  if (meta?.toneProfile) {
+    engineRuntime.instrument.setToneProfile(meta.toneProfile);
+  }
 
   engineRuntime.instrument.setMuted(false);
   void engineRuntime.instrument.unlock();
+
+  // 回放前扫描并预加载本条档案涉及的全部真采样乐器，确保不因 LRU 降级为合成器
+  const referenced = new Set<typeof instrumentStore.routing.primaryInstrument>();
+  if (isFreestyle) {
+    if (meta?.primaryInstrument) referenced.add(meta.primaryInstrument);
+    for (const ev of session.events) {
+      if (ev.instrument) referenced.add(ev.instrument);
+    }
+  } else {
+    referenced.add(instrumentStore.routing.primaryInstrument);
+  }
+  await engineRuntime.instrument.preloadInstruments(Array.from(referenced));
+  if (playingId.value !== session.id) return;
+
+  playStartEpoch = performance.now();
 
   // 单链前瞻调度器（OM-17）：同一时刻至多维护 1 个事件定时器 + 1 个进度条，杜绝长录音定时器风暴
   const sortedEvents = [...session.events].sort((a, b) => a.offsetMs - b.offsetMs);
@@ -190,23 +209,32 @@ function startPlayback(session: RecordingSession): void {
 
     while (cursor < sortedEvents.length && sortedEvents[cursor].offsetMs <= elapsedMs + 14) {
       const ev = sortedEvents[cursor++];
+      const channelId = ev.trackId ? `archive-${ev.trackId}` : 'archive-1';
       const evInstrument = isFreestyle
         ? (ev.instrument ?? meta?.primaryInstrument ?? instrumentStore.routing.primaryInstrument)
         : undefined;
+      const evGainScale = ev.gainScale ?? 1.0;
+
       if (ev.type === 'noteOn' && ev.midi !== undefined) {
         engineRuntime.instrument.noteOn(
           ev.midi,
           ev.velocity ?? 84,
-          evInstrument
+          evInstrument,
+          evGainScale,
+          channelId
         );
-        nextKeys.add(ev.midi);
-        dirtyKeys = true;
+        if (ev.voiceRole !== 'layer') {
+          nextKeys.add(ev.midi);
+          dirtyKeys = true;
+        }
       } else if (ev.type === 'noteOff' && ev.midi !== undefined) {
-        engineRuntime.instrument.noteOff(ev.midi, evInstrument);
-        nextKeys.delete(ev.midi);
-        dirtyKeys = true;
+        engineRuntime.instrument.noteOff(ev.midi, evInstrument, channelId);
+        if (ev.voiceRole !== 'layer') {
+          nextKeys.delete(ev.midi);
+          dirtyKeys = true;
+        }
       } else if (ev.type === 'cc' && ev.controller === 64) {
-        engineRuntime.instrument.setSustain((ev.value ?? 0) >= 64);
+        engineRuntime.instrument.setSustain((ev.value ?? 0) >= 64, channelId);
       }
     }
 

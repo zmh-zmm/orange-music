@@ -36,6 +36,7 @@ export const useSessionStore = defineStore('session', () => {
   const scoreLoadError = ref<string | null>(null);
   const follower = shallowRef<ScoreFollower | null>(null);
   const practiceViewMounted = ref<boolean>(false);
+  let practiceViewHasMounted = false;
   const recordedAssessmentNoteCount = ref<number>(0);
   let loadSeq = 0;
 
@@ -120,6 +121,17 @@ export const useSessionStore = defineStore('session', () => {
   );
 
   function syncAudioLock(): void {
+    if (!practiceViewMounted.value && practiceViewHasMounted) {
+      // 练琴台已卸载或正在离场：仅释放练琴测评硬静音并关闭练琴节拍器音频，
+      // 严禁调用 deviceStore.setAudioAllowed(...) 或 setLowKeyShortcutsSuspended(...) 覆盖刚挂载的目标页（如琴房/练耳）！
+      engineRuntime.instrument.setAssessmentHardMute(false);
+      engineRuntime.metronome.setAudioEnabled(false);
+      if (deviceStore.audioAllowed) {
+        engineRuntime.instrument.setMuted(false);
+      }
+      return;
+    }
+
     engineRuntime.instrument.setAssessmentHardMute(
       mode.value === 'assessment' && practiceViewMounted.value
     );
@@ -133,6 +145,9 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   function setPracticeViewMounted(mounted: boolean): void {
+    if (mounted) {
+      practiceViewHasMounted = true;
+    }
     practiceViewMounted.value = mounted;
     syncAudioLock();
   }

@@ -15,6 +15,7 @@ import {
   type LocalNoteHandle,
 } from './local-sampler';
 import { sharedMobileAudioUnlocker } from './mobile-audio-unlock';
+import { PERCUSSION_PREVIEW_NOTES } from './percussion-kit';
 import { StereoConvolutionReverb } from './reverb';
 import { PianoSynthEngine } from './synth';
 
@@ -165,13 +166,15 @@ export class InstrumentAudioEngine {
 
   private activeSamplerHandles = new Map<
     string,
-    Array<{ handle: LocalNoteHandle; instrument: InstrumentId; sustained: boolean }>
+    Array<{ handle: LocalNoteHandle; instrument: InstrumentId; sustained: boolean; channelId: string }>
   >();
+
+  private pinnedPlaybackInstruments = new Set<InstrumentId>();
 
   private muted = false;
   private assessmentHardMute = false;
   private masterVolume = 0.72;
-  private sustainDown = false;
+  private sustainByChannel = new Map<string, boolean>();
   private reverbPreset: ReverbPresetId = 'studio';
   private reverbWet = 0.22;
   private toneProfile: PianoToneProfile = 'balanced';
@@ -232,6 +235,9 @@ export class InstrumentAudioEngine {
     if (this.routing.splitEnabled) {
       protectedSet.add(this.routing.leftInstrument);
     }
+    for (const pinned of this.pinnedPlaybackInstruments) {
+      protectedSet.add(pinned);
+    }
     if (protectedIncomingId) {
       protectedSet.add(protectedIncomingId);
     }
@@ -284,8 +290,9 @@ export class InstrumentAudioEngine {
       return;
     }
     const spec = PIANO_TONE_PROFILE_EQ[this.toneProfile] ?? PIANO_TONE_PROFILE_EQ.balanced;
+    const liveSustainDown = this.sustainByChannel.get('live') ?? false;
     const sustainWarmBoost =
-      this.sustainDown && !this.muted && this.getEffectivePrimaryInstrument() === 'grand_piano'
+      liveSustainDown && !this.muted && this.getEffectivePrimaryInstrument() === 'grand_piano'
         ? 1.0
         : 0;
     const targetLow = spec.lowShelfDb + sustainWarmBoost;
@@ -421,6 +428,36 @@ export class InstrumentAudioEngine {
   }
 
   /**
+   * 回放 / 叠录前预加载涉及的全部真采样乐器，并将其加入 LRU 保护集防止中途淘汰降级
+   */
+  async preloadInstruments(ids: InstrumentId[], timeoutMs = 4000): Promise<void> {
+    const unique = Array.from(new Set(ids)).filter((id) => id !== 'percussion');
+    this.pinnedPlaybackInstruments = new Set(unique);
+    if (unique.length === 0) return;
+    const ctx = this.ensureAudioGraph();
+    if (!ctx) return;
+
+    const loadAll = Promise.all(unique.map((id) => this.ensureInstrumentLoaded(id)));
+    if (typeof window === 'undefined' || timeoutMs <= 0) {
+      await loadAll;
+      return;
+    }
+    let timerId: number | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timerId = window.setTimeout(resolve, timeoutMs);
+    });
+    try {
+      await Promise.race([loadAll, timeout]);
+    } finally {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    }
+  }
+
+  clearPinnedPlaybackInstruments(): void {
+    this.pinnedPlaybackInstruments.clear();
+  }
+
+  /**
    * 引擎底层测评硬静音锁：
    * 锁定后任何 setMuted(false) / 音色切换 / 预设加载均无法解除静音，masterGain 强制维持 0。
    */
@@ -533,30 +570,36 @@ export class InstrumentAudioEngine {
     this.emitStatus();
   }
 
-  setSustain(down: boolean): void {
-    const wasDown = this.sustainDown;
-    this.sustainDown = down;
-    this.fallbackSynth.setSustain(down);
+  isSustainDown(channelId = 'live'): boolean {
+    return this.sustainByChannel.get(channelId) ?? false;
+  }
 
-    const isGrand = this.getEffectivePrimaryInstrument() === 'grand_piano';
-    if (!this.muted && isGrand) {
-      if (!wasDown && down) {
-        const grandSampler = this.loadedSamplers.get('grand_piano');
-        grandSampler?.playPedalSample('down', 0.08);
-        this.reverb?.setSustainWetBoost(0.06);
-      } else if (wasDown && !down) {
+  setSustain(down: boolean, channelId = 'live'): void {
+    const wasDown = this.sustainByChannel.get(channelId) ?? false;
+    this.sustainByChannel.set(channelId, down);
+    this.fallbackSynth.setSustain(down, channelId);
+
+    if (channelId === 'live') {
+      const isGrand = this.getEffectivePrimaryInstrument() === 'grand_piano';
+      if (!this.muted && isGrand) {
+        if (!wasDown && down) {
+          const grandSampler = this.loadedSamplers.get('grand_piano');
+          grandSampler?.playPedalSample('down', 0.08);
+          this.reverb?.setSustainWetBoost(0.06);
+        } else if (wasDown && !down) {
+          this.reverb?.setSustainWetBoost(0);
+        }
+        this.updateToneEqTargets(false);
+      } else {
         this.reverb?.setSustainWetBoost(0);
+        this.updateToneEqTargets(true);
       }
-      this.updateToneEqTargets(false);
-    } else {
-      this.reverb?.setSustainWetBoost(0);
-      this.updateToneEqTargets(true);
     }
 
     if (wasDown && !down) {
       for (const [key, list] of this.activeSamplerHandles.entries()) {
         const remaining = list.filter((item) => {
-          if (item.sustained) {
+          if (item.channelId === channelId && item.sustained) {
             try {
               item.handle.stop(false);
             } catch {
@@ -575,11 +618,39 @@ export class InstrumentAudioEngine {
     }
   }
 
+  stopChannel(channelId: string, immediate = true): void {
+    for (const [key, list] of this.activeSamplerHandles.entries()) {
+      const remaining = list.filter((item) => {
+        if (item.channelId === channelId) {
+          try {
+            item.handle.stop(immediate);
+          } catch {
+            // ignore
+          }
+          return false;
+        }
+        return true;
+      });
+      if (remaining.length === 0) {
+        this.activeSamplerHandles.delete(key);
+      } else {
+        this.activeSamplerHandles.set(key, remaining);
+      }
+    }
+    this.fallbackSynth.stopChannel(channelId, immediate);
+    this.sustainByChannel.delete(channelId);
+    if (channelId === 'live') {
+      this.reverb?.setSustainWetBoost(0);
+      this.updateToneEqTargets(immediate);
+    }
+  }
+
   noteOn(
     midi: number,
     velocity = 88,
     overrideInstrument?: InstrumentId,
-    gainMultiplier = 1.0
+    gainMultiplier = 1.0,
+    channelId = 'live'
   ): void {
     if (this.muted || velocity <= 0) return;
     const ctx = this.ensureAudioGraph();
@@ -590,7 +661,10 @@ export class InstrumentAudioEngine {
       ? [{ role: 'primary', instrument: overrideInstrument, gainRatio: 1.0 }]
       : resolveKeyVoices(midi, effectiveRouting);
 
-    const groupKey = overrideInstrument ? `${midi}:ovr:${overrideInstrument}` : String(midi);
+    const groupKey = overrideInstrument
+      ? `${channelId}:${midi}:ovr:${overrideInstrument}`
+      : `${channelId}:${midi}`;
+    const channelSustainDown = this.sustainByChannel.get(channelId) ?? false;
 
     // 同音复击柔化处理：踩踏板允许同一音高最多保留 2 个叠加声部自然交融；未踩踏板则 42ms 指数平滑淡出旧声部
     const existing = this.activeSamplerHandles.get(groupKey);
@@ -598,10 +672,11 @@ export class InstrumentAudioEngine {
       handle: LocalNoteHandle;
       instrument: InstrumentId;
       sustained: boolean;
+      channelId: string;
     }> = [];
 
     if (existing && existing.length > 0) {
-      if (this.sustainDown) {
+      if (channelSustainDown) {
         while (existing.length > 1) {
           const oldest = existing.shift();
           if (oldest) {
@@ -658,6 +733,7 @@ export class InstrumentAudioEngine {
               handle,
               instrument: voice.instrument,
               sustained: false,
+              channelId,
             });
             continue;
           }
@@ -673,7 +749,8 @@ export class InstrumentAudioEngine {
         velocity,
         voice.instrument,
         scaledGain,
-        `${groupKey}:${voice.role}`
+        `${groupKey}:${voice.role}`,
+        channelId
       );
     }
 
@@ -682,15 +759,18 @@ export class InstrumentAudioEngine {
     }
   }
 
-  noteOff(midi: number, overrideInstrument?: InstrumentId): void {
-    const groupKey = overrideInstrument ? `${midi}:ovr:${overrideInstrument}` : String(midi);
+  noteOff(midi: number, overrideInstrument?: InstrumentId, channelId = 'live'): void {
+    const groupKey = overrideInstrument
+      ? `${channelId}:${midi}:ovr:${overrideInstrument}`
+      : `${channelId}:${midi}`;
+    const channelSustainDown = this.sustainByChannel.get(channelId) ?? false;
 
     const list = this.activeSamplerHandles.get(groupKey);
     if (list) {
       const remaining = list.filter((item) => {
         const supportsSustain =
           INSTRUMENT_CATALOG.find((c) => c.id === item.instrument)?.supportsSustain ?? true;
-        if (this.sustainDown && supportsSustain) {
+        if (channelSustainDown && supportsSustain) {
           item.sustained = true;
           item.handle.setSustained?.(true);
           return true;
@@ -709,19 +789,16 @@ export class InstrumentAudioEngine {
       }
     }
 
-    this.fallbackSynth.noteOff(
-      midi,
-      overrideInstrument ? `${midi}:ovr:${overrideInstrument}:primary` : undefined
-    );
+    this.fallbackSynth.releaseGroupPrefix(groupKey, channelId);
   }
 
   playDemoNote(midi: number, durationSec = 0.45, velocity = 82): void {
     if (this.muted) return;
     const override = this.forceGrandPianoOnly ? 'grand_piano' : undefined;
-    this.noteOn(midi, velocity, override, 0.92);
+    this.noteOn(midi, velocity, override, 0.92, 'demo');
     if (typeof window !== 'undefined') {
       window.setTimeout(() => {
-        this.noteOff(midi, override);
+        this.noteOff(midi, override, 'demo');
       }, Math.max(90, durationSec * 1000));
     }
   }
@@ -730,14 +807,15 @@ export class InstrumentAudioEngine {
     if (this.muted || typeof window === 'undefined') return;
     this.touchSamplerAccess(instrumentId);
     this.unlockSync();
-    const notes = instrumentId === 'percussion' ? [36, 38, 42] : [60, 64, 67, 71];
+    const notes =
+      instrumentId === 'percussion' ? [...PERCUSSION_PREVIEW_NOTES] : [60, 64, 67, 71];
     const releaseMs = instrumentId === 'percussion' ? 220 : 650;
     notes.forEach((midi, idx) => {
       const triggerNote = () => {
         if (this.muted) return;
-        this.noteOn(midi, 76, instrumentId, 0.85);
+        this.noteOn(midi, 76, instrumentId, 0.85, 'preview');
         window.setTimeout(() => {
-          this.noteOff(midi, instrumentId);
+          this.noteOff(midi, instrumentId, 'preview');
         }, releaseMs);
       };
       if (idx === 0) {
@@ -769,7 +847,7 @@ export class InstrumentAudioEngine {
     }
 
     this.fallbackSynth.stopAll(immediate);
-    this.sustainDown = false;
+    this.sustainByChannel.clear();
     this.reverb?.setSustainWetBoost(0);
     this.updateToneEqTargets(immediate);
   }

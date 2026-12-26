@@ -158,7 +158,14 @@ function clearLongPress(): void {
   }
 }
 
-async function handlePresetClick(id: MemoryPresetId): Promise<void> {
+function blurIfMouseClick(e?: Event): void {
+  if (e && 'detail' in e && (e as MouseEvent).detail > 0) {
+    (e.currentTarget as HTMLElement | null)?.blur();
+  }
+}
+
+async function handlePresetClick(id: MemoryPresetId, e?: MouseEvent): Promise<void> {
+  blurIfMouseClick(e);
   engineRuntime.instrument.unlockSync();
   clearLongPress();
   if (longPressTriggered) {
@@ -181,18 +188,25 @@ function stepOctave(delta: number): void {
   void libraryStore.updateSettings({ keyboardOctaveShift: next });
 }
 
-function handleSelectPrimaryInstrument(id: InstrumentId): void {
+function handleSelectPrimaryInstrument(id: InstrumentId, e?: MouseEvent): void {
+  blurIfMouseClick(e);
   engineRuntime.instrument.unlockSync();
   instrumentStore.selectPrimaryInstrument(id, true);
 }
 
-function handleToggleRecord(trackId: 1 | 2): void {
+function handleToggleRecord(trackId: 1 | 2, e?: MouseEvent): void {
+  blurIfMouseClick(e);
   engineRuntime.instrument.unlockSync();
   if (instrumentStore.recordingTrackId === trackId) {
     instrumentStore.stopTrackRecord();
   } else {
-    instrumentStore.startTrackRecord(trackId);
+    void instrumentStore.startTrackRecord(trackId);
   }
+}
+
+function handleCombinedPlaybackClick(e?: MouseEvent): void {
+  blurIfMouseClick(e);
+  void instrumentStore.startCombinedPlayback();
 }
 
 async function handleSaveArchive(): Promise<void> {
@@ -354,7 +368,7 @@ onBeforeUnmount(() => {
             @pointerdown="handlePresetPointerDown(preset.id)"
             @pointerleave="clearLongPress"
             @pointercancel="clearLongPress"
-            @click="handlePresetClick(preset.id)"
+            @click="handlePresetClick(preset.id, $event)"
           >
             <div class="text-xs lg:text-[14px] font-bold tabular-nums leading-none">{{ preset.id }}</div>
             <div
@@ -395,7 +409,7 @@ onBeforeUnmount(() => {
                   color: 'var(--text-main)',
                 }
           "
-          @click="handleSelectPrimaryInstrument(entry.id)"
+          @click="handleSelectPrimaryInstrument(entry.id, $event)"
         >
           <div
             class="w-9 h-9 lg:w-10 lg:h-10 rounded-xl flex items-center justify-center shrink-0"
@@ -554,7 +568,7 @@ onBeforeUnmount(() => {
               :aria-label="msg.instrument.layerMixLabel"
               class="w-full studio-slider"
               :style="{
-                background: `linear-gradient(90deg, var(--brand-primary) ${Math.round(instrumentStore.routing.layerMix * 100)}%, var(--bg-subtle) ${Math.round(instrumentStore.routing.layerMix * 100)}%)`,
+                background: `linear-gradient(90deg, var(--brand-primary) ${Math.round(((instrumentStore.routing.layerMix - 0.1) / 0.9) * 100)}%, var(--bg-subtle) ${Math.round(((instrumentStore.routing.layerMix - 0.1) / 0.9) * 100)}%)`,
               }"
               @input="
                 instrumentStore.setLayerMix(Number(($event.target as HTMLInputElement).value))
@@ -721,7 +735,7 @@ onBeforeUnmount(() => {
                     ? { backgroundColor: '#DC2626', color: '#FFFFFF' }
                     : { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
                 "
-                @click="handleToggleRecord(tItem.id)"
+                @click="handleToggleRecord(tItem.id, $event)"
               >
                 <Square v-if="instrumentStore.recordingTrackId === tItem.id" class="w-3 h-3 lg:w-3.5 lg:h-3.5 fill-current" />
                 <Mic v-else class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
@@ -780,7 +794,7 @@ onBeforeUnmount(() => {
                 ? { backgroundColor: '#DC2626', color: '#FFFFFF' }
                 : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }
             "
-            @click="instrumentStore.startCombinedPlayback()"
+            @click="handleCombinedPlaybackClick($event)"
           >
             <Square v-if="instrumentStore.isPlayingBack" class="w-3.5 h-3.5 lg:w-4 lg:h-4 fill-current" />
             <Play v-else class="w-3.5 h-3.5 lg:w-4 lg:h-4 fill-current" />

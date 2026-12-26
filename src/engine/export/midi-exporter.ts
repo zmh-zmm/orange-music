@@ -1,4 +1,5 @@
 import type { InstrumentId } from '../../config/audio';
+import { mapToGmDrumNote } from '../audio/percussion-kit';
 import type { RecordingEvent, RecordingSession } from '../types';
 
 /**
@@ -17,6 +18,16 @@ const GM_PROGRAM_MAP: Record<InstrumentId, number> = {
   organ: 16, // Drawbar Organ
   celesta: 8, // Celesta
   percussion: 0, // Routed to MIDI Channel 9 (GM Percussion)
+};
+
+/** 每种乐器分配独立固定 MIDI Channel，根治单轨 Split/Layer 共享 Channel 0 时 Program Change 打架 */
+const INSTRUMENT_MIDI_CHANNEL: Record<InstrumentId, number> = {
+  grand_piano: 0,
+  electric_piano: 1,
+  strings: 2,
+  organ: 3,
+  celesta: 4,
+  percussion: 9,
 };
 
 /**
@@ -161,18 +172,15 @@ function resolveEventInstrument(
 }
 
 function resolveChannelForInstrument(
-  instrument: InstrumentId,
-  defaultChannel: number
+  instrument: InstrumentId
 ): number {
-  if (instrument === 'percussion') return 9;
-  return defaultChannel === 9 ? 0 : defaultChannel & 0x0f;
+  return INSTRUMENT_MIDI_CHANNEL[instrument] ?? 0;
 }
 
 function buildMusicTrack(params: {
   trackName: string;
   events: RecordingEvent[];
   defaultInstrument: InstrumentId;
-  defaultChannel: number;
   bpm: number;
   endTick: number;
   includeTempoMeta: boolean;
@@ -181,7 +189,6 @@ function buildMusicTrack(params: {
     trackName,
     events,
     defaultInstrument,
-    defaultChannel,
     bpm,
     endTick,
     includeTempoMeta,
@@ -219,7 +226,7 @@ function buildMusicTrack(params: {
 
   // Initial GM program on default non-percussion channel
   const channelProgram = new Map<number, number>();
-  const initChannel = resolveChannelForInstrument(defaultInstrument, defaultChannel);
+  const initChannel = resolveChannelForInstrument(defaultInstrument);
   if (initChannel !== 9) {
     const prog = GM_PROGRAM_MAP[defaultInstrument] ?? 0;
     channelProgram.set(initChannel, prog);
@@ -240,7 +247,7 @@ function buildMusicTrack(params: {
     if (tick > maxEventTick) maxEventTick = tick;
 
     const inst = resolveEventInstrument(ev, defaultInstrument);
-    const channel = resolveChannelForInstrument(inst, defaultChannel);
+    const channel = resolveChannelForInstrument(inst);
 
     if (channel !== 9) {
       const desiredProgram = GM_PROGRAM_MAP[inst] ?? 0;
@@ -255,8 +262,14 @@ function buildMusicTrack(params: {
     }
 
     if (ev.type === 'noteOn' && typeof ev.midi === 'number') {
-      const midi = clampMidiByte(ev.midi, 0, 127);
-      const velocity = clampMidiByte(ev.velocity ?? 84, 0, 127);
+      const rawMidi = clampMidiByte(ev.midi, 0, 127);
+      const midi = channel === 9 ? clampMidiByte(mapToGmDrumNote(rawMidi), 0, 127) : rawMidi;
+      const rawVel = clampMidiByte(ev.velocity ?? 84, 0, 127);
+      const scale =
+        typeof ev.gainScale === 'number' && Number.isFinite(ev.gainScale) && ev.gainScale > 0
+          ? ev.gainScale
+          : 1;
+      const velocity = rawVel === 0 ? 0 : clampMidiByte(Math.round(rawVel * scale), 1, 127);
       const key = `${channel}:${midi}`;
 
       if (velocity === 0) {
@@ -278,7 +291,8 @@ function buildMusicTrack(params: {
         });
       }
     } else if (ev.type === 'noteOff' && typeof ev.midi === 'number') {
-      const midi = clampMidiByte(ev.midi, 0, 127);
+      const rawMidi = clampMidiByte(ev.midi, 0, 127);
+      const midi = channel === 9 ? clampMidiByte(mapToGmDrumNote(rawMidi), 0, 127) : rawMidi;
       const key = `${channel}:${midi}`;
       const count = activeNotes.get(key) ?? 0;
       if (count > 0) {
@@ -292,18 +306,25 @@ function buildMusicTrack(params: {
     } else if (ev.type === 'cc' && typeof ev.controller === 'number') {
       const cc = clampMidiByte(ev.controller, 0, 127);
       const val = clampMidiByte(ev.value ?? 0, 0, 127);
-      if (cc === 64) {
-        if (val >= 64) {
-          pedalDownChannels.add(channel);
-        } else {
-          pedalDownChannels.delete(channel);
+      // CC64 延音广播至本轨已使用的所有非打击乐声部通道（如 Layer 钢琴 + 弦乐）
+      const targetChannels =
+        cc === 64 && channelProgram.size > 0
+          ? Array.from(channelProgram.keys())
+          : [channel];
+      for (const ch of targetChannels) {
+        if (cc === 64) {
+          if (val >= 64) {
+            pedalDownChannels.add(ch);
+          } else {
+            pedalDownChannels.delete(ch);
+          }
         }
+        messages.push({
+          tick,
+          order: seq++,
+          bytes: [0xb0 | ch, cc, val],
+        });
       }
-      messages.push({
-        tick,
-        order: seq++,
-        bytes: [0xb0 | channel, cc, val],
-      });
     }
   }
 
@@ -376,17 +397,15 @@ export function exportRecordingToMidiBytes(session: RecordingSession): Uint8Arra
 
   if (useMultiTrack) {
     chunks.push(buildTempoTrack(session, bpm));
-    trackIds.forEach((tid, index) => {
+    trackIds.forEach((tid) => {
       const trackEvents = trackMap.get(tid) ?? [];
       const firstInstrument =
         trackEvents.find((e) => e.instrument)?.instrument ?? defaultInstrument;
-      const baseChannel = index === 0 ? 0 : index === 1 ? 1 : (index + 1) % 16;
       chunks.push(
         buildMusicTrack({
           trackName: `Track ${tid}`,
           events: trackEvents,
           defaultInstrument: firstInstrument,
-          defaultChannel: baseChannel === 9 ? 10 : baseChannel,
           bpm,
           endTick,
           includeTempoMeta: false,
@@ -399,7 +418,6 @@ export function exportRecordingToMidiBytes(session: RecordingSession): Uint8Arra
         trackName: (session.scoreTitle || 'Orange Music Recording').trim(),
         events,
         defaultInstrument,
-        defaultChannel: 0,
         bpm,
         endTick,
         includeTempoMeta: true,

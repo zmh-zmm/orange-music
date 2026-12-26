@@ -2,7 +2,10 @@ import {
   AUDIO_CONFIG,
   INSTRUMENT_CATALOG,
   LOCAL_SAMPLE_PACKS,
+  PIANO_TONE_PROFILE_EQ,
+  REVERB_PRESETS,
   type InstrumentId,
+  type PianoToneProfile,
   type ReverbPresetId,
 } from '../../config/audio';
 import {
@@ -10,8 +13,8 @@ import {
   computeVelocityGainAndCutoff,
   decodeAudioBufferCompat,
   findNearestSampleMidi,
-  resolvePercussionSlotIndex,
 } from '../audio/local-sampler';
+import { schedulePercussionHit } from '../audio/percussion-kit';
 import {
   computePianoReleaseSpec,
   computePlayerStereoPan,
@@ -31,12 +34,15 @@ export interface AudioExportOptions {
   onProgress?: (pct: number) => void;
 }
 
-interface ResolvedRenderNote {
+export interface ResolvedRenderNote {
   midi: number;
   velocity: number;
   instrument: InstrumentId;
   startSec: number;
   releaseSec: number;
+  gainScale: number;
+  trackId: number;
+  voiceRole?: 'primary' | 'layer' | 'split-left';
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -84,6 +90,9 @@ export function resolveRecordingNotesWithPedal(
     velocity: number;
     instrument: InstrumentId;
     startSec: number;
+    gainScale: number;
+    trackId: number;
+    voiceRole?: 'primary' | 'layer' | 'split-left';
     held: boolean;
     sustained: boolean;
   }
@@ -101,6 +110,9 @@ export function resolveRecordingNotesWithPedal(
       instrument: entry.instrument,
       startSec: entry.startSec,
       releaseSec: safeRelease,
+      gainScale: entry.gainScale,
+      trackId: entry.trackId,
+      voiceRole: entry.voiceRole,
     });
   };
 
@@ -139,7 +151,12 @@ export function resolveRecordingNotesWithPedal(
     if (ev.type === 'noteOn' && typeof ev.midi === 'number') {
       const midi = Math.max(21, Math.min(108, Math.round(ev.midi)));
       const velocity = Math.max(0, Math.min(127, Math.round(ev.velocity ?? 84)));
-      const key = `${trackId}:${instrument}:${midi}`;
+      const roleKey = ev.voiceRole ?? 'primary';
+      const evGainScale =
+        typeof ev.gainScale === 'number' && Number.isFinite(ev.gainScale) && ev.gainScale > 0
+          ? ev.gainScale
+          : 1;
+      const key = `${trackId}:${instrument}:${roleKey}:${midi}`;
 
       if (velocity === 0) {
         // Treat velocity-0 noteOn as noteOff
@@ -182,6 +199,9 @@ export function resolveRecordingNotesWithPedal(
         velocity,
         instrument,
         startSec: tSec,
+        gainScale: evGainScale,
+        trackId,
+        voiceRole: ev.voiceRole,
         held: true,
         sustained: false,
       };
@@ -193,7 +213,8 @@ export function resolveRecordingNotesWithPedal(
 
     if (ev.type === 'noteOff' && typeof ev.midi === 'number') {
       const midi = Math.max(21, Math.min(108, Math.round(ev.midi)));
-      const key = `${trackId}:${instrument}:${midi}`;
+      const roleKey = ev.voiceRole ?? 'primary';
+      const key = `${trackId}:${instrument}:${roleKey}:${midi}`;
       const list = activeByKey.get(key);
       if (list && list.length > 0) {
         const pedalDown = (pedalDownByTrack.get(trackId) ?? false) && supportsSustain(instrument);
@@ -248,44 +269,19 @@ function scheduleOfflineFallbackVoice(
   note: ResolvedRenderNote,
   noiseBuffer: AudioBuffer
 ): void {
-  const gainScale = getInstrumentGainScale(note.instrument);
+  const gainScale = getInstrumentGainScale(note.instrument) * note.gainScale;
   const { gain: velGain, cutoffHz } = computeVelocityGainAndCutoff(note.velocity, gainScale, false);
 
   if (note.instrument === 'percussion') {
-    const slot = resolvePercussionSlotIndex(note.midi, 12);
-    const start = note.startSec;
-    const out = ctx.createGain();
-    out.connect(destination);
-
-    if (slot === 0 || slot === 4 || slot === 6 || slot === 8) {
-      // Kick / Toms
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      const baseHz = slot === 0 ? 52 : slot === 4 ? 148 : slot === 6 ? 115 : 88;
-      osc.frequency.setValueAtTime(baseHz * 2.4, start);
-      osc.frequency.exponentialRampToValueAtTime(baseHz, start + 0.085);
-      out.gain.setValueAtTime(0.0001, start);
-      out.gain.linearRampToValueAtTime(Math.min(0.95, velGain * 0.9), start + 0.004);
-      out.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
-      osc.connect(out);
-      osc.start(start);
-      osc.stop(start + 0.36);
-    } else {
-      // Snare / HiHat / Cymbals
-      const src = ctx.createBufferSource();
-      src.buffer = noiseBuffer;
-      const filter = ctx.createBiquadFilter();
-      filter.type = slot === 2 || slot === 3 ? 'highpass' : 'bandpass';
-      filter.frequency.setValueAtTime(slot === 2 || slot === 3 ? 6500 : 1850, start);
-      const decay = slot === 2 ? 0.09 : slot === 3 || slot >= 9 ? 0.36 : 0.18;
-      out.gain.setValueAtTime(0.0001, start);
-      out.gain.linearRampToValueAtTime(Math.min(0.85, velGain * 0.7), start + 0.003);
-      out.gain.exponentialRampToValueAtTime(0.0001, start + decay);
-      src.connect(filter);
-      filter.connect(out);
-      src.start(start);
-      src.stop(start + decay + 0.04);
-    }
+    schedulePercussionHit(
+      ctx,
+      destination,
+      note.midi,
+      note.velocity,
+      note.startSec,
+      gainScale,
+      noiseBuffer
+    );
     return;
   }
 
@@ -305,9 +301,10 @@ function scheduleOfflineFallbackVoice(
   const osc2 = ctx.createOscillator();
 
   if (note.instrument === 'strings') {
-    osc1.type = 'sawtooth';
+    osc1.type = 'triangle';
+    osc1.detune.value = -6;
     osc2.type = 'triangle';
-    osc2.detune.value = 7;
+    osc2.detune.value = 6;
   } else if (note.instrument === 'organ') {
     osc1.type = 'triangle';
     osc2.type = 'sine';
@@ -389,7 +386,9 @@ export async function renderRecordingToAudioBuffer(
   }
 
   const { notes, clampedDurationSec } = resolveRecordingNotesWithPedal(session);
-  const tailSec = 2.4;
+  const reverbPreset: ReverbPresetId = session.instrumentMeta?.reverbPreset ?? 'studio';
+  const presetSpec = REVERB_PRESETS.find((r) => r.id === reverbPreset);
+  const tailSec = Math.max(2.4, (presetSpec?.durationSec ?? 1.2) + 0.9);
   const totalSec = Math.max(1.2, clampedDurationSec + tailSec);
   const totalFrames = Math.ceil(totalSec * sampleRate);
 
@@ -470,9 +469,32 @@ export async function renderRecordingToAudioBuffer(
     list.sort((a, b) => a - b);
   }
 
-  // 3. Build offline audio bus: Instrument Mix -> Parallel Dry/Wet Algorithmic Reverb -> Compressor -> Destination
+  // 3. Build offline audio bus: Instrument Mix -> 3-Band Tone EQ -> Parallel Dry/Wet Algorithmic Reverb -> Compressor -> Destination
   const busInput = offlineCtx.createGain();
   busInput.gain.value = 0.92;
+
+  const toneProfile: PianoToneProfile = session.instrumentMeta?.toneProfile ?? 'balanced';
+  const eqSpec = PIANO_TONE_PROFILE_EQ[toneProfile] ?? PIANO_TONE_PROFILE_EQ.balanced;
+
+  const toneLowShelf = offlineCtx.createBiquadFilter();
+  toneLowShelf.type = 'lowshelf';
+  toneLowShelf.frequency.setValueAtTime(165, 0);
+  toneLowShelf.gain.setValueAtTime(eqSpec.lowShelfDb, 0);
+
+  const toneMidPeak = offlineCtx.createBiquadFilter();
+  toneMidPeak.type = 'peaking';
+  toneMidPeak.frequency.setValueAtTime(3100, 0);
+  toneMidPeak.Q.setValueAtTime(1.4, 0);
+  toneMidPeak.gain.setValueAtTime(eqSpec.midPeakDb, 0);
+
+  const toneHighShelf = offlineCtx.createBiquadFilter();
+  toneHighShelf.type = 'highshelf';
+  toneHighShelf.frequency.setValueAtTime(8200, 0);
+  toneHighShelf.gain.setValueAtTime(eqSpec.highShelfDb, 0);
+
+  busInput.connect(toneLowShelf);
+  toneLowShelf.connect(toneMidPeak);
+  toneMidPeak.connect(toneHighShelf);
 
   const compressor = offlineCtx.createDynamicsCompressor();
   compressor.threshold.setValueAtTime(-10, 0);
@@ -482,7 +504,6 @@ export async function renderRecordingToAudioBuffer(
   compressor.release.setValueAtTime(0.18, 0);
   compressor.connect(offlineCtx.destination);
 
-  const reverbPreset: ReverbPresetId = session.instrumentMeta?.reverbPreset ?? 'studio';
   const reverbWet = Math.max(
     0,
     Math.min(0.8, session.instrumentMeta?.reverbWet ?? (reverbPreset === 'dry' ? 0 : 0.22))
@@ -491,7 +512,7 @@ export async function renderRecordingToAudioBuffer(
   const dryGain = offlineCtx.createGain();
   const isDry = reverbPreset === 'dry' || reverbWet <= 0.005;
   dryGain.gain.setValueAtTime(isDry ? 1 : 1 - reverbWet * 0.28, 0);
-  busInput.connect(dryGain);
+  toneHighShelf.connect(dryGain);
   dryGain.connect(compressor);
 
   if (!isDry) {
@@ -517,7 +538,7 @@ export async function renderRecordingToAudioBuffer(
       const wetGain = offlineCtx.createGain();
       wetGain.gain.setValueAtTime(reverbWet * 0.92, 0);
 
-      busInput.connect(convolver);
+      toneHighShelf.connect(convolver);
       convolver.connect(hpf);
       hpf.connect(lpf);
       lpf.connect(wetGain);
@@ -545,7 +566,7 @@ export async function renderRecordingToAudioBuffer(
     const playbackRate = computePitchPlaybackRate(note.midi, nearest);
     src.playbackRate.setValueAtTime(playbackRate, note.startSec);
 
-    const gainScale = getInstrumentGainScale(note.instrument);
+    const gainScale = getInstrumentGainScale(note.instrument) * note.gainScale;
     const { gain: velGain, cutoffHz } = computeVelocityGainAndCutoff(
       note.velocity,
       gainScale,

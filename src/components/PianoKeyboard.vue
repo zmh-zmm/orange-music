@@ -54,6 +54,7 @@ const scrollTrackRef = ref<HTMLElement | null>(null);
 
 const pressedNotesVersion = shallowRef(0);
 const pressedMidisSet = new Set<number>();
+const activePointers = new Map<number, number>();
 const recentFeedbackMap = new Map<
   number,
   { judgment: 'correct' | 'wrong'; expiresAt: number }
@@ -141,7 +142,21 @@ function buildKeyRange(minMidi: number, maxMidi: number): {
 const range37 = buildKeyRange(48, 84); // 22 white keys (C3..C6)
 const range88 = buildKeyRange(21, 108); // 52 white keys (A0..C8)
 
-const activeRange = computed(() => (props.rangeMode === '88' ? range88 : range37));
+const range37Bounds = computed(() => {
+  if (!props.studioMode) {
+    return { minMidi: 48, maxMidi: 84 };
+  }
+  const rawMin = 48 + deviceStore.keyboardOctaveShift * 12;
+  const minMidi = Math.max(21, Math.min(108 - 36, rawMin));
+  return { minMidi, maxMidi: minMidi + 36 };
+});
+
+const activeRange = computed(() => {
+  if (props.rangeMode === '88') return range88;
+  const { minMidi, maxMidi } = range37Bounds.value;
+  if (minMidi === 48 && maxMidi === 84) return range37;
+  return buildKeyRange(minMidi, maxMidi);
+});
 const whiteKeys = computed(() => activeRange.value.whiteKeys);
 const blackKeys = computed(() => activeRange.value.blackKeys);
 const totalWhites = computed(() => whiteKeys.value.length);
@@ -260,9 +275,10 @@ function getBlackWidthCss(): string {
 }
 
 function getMidiCenterPx(midi: number): number {
-  const clamped = Math.max(48, Math.min(84, midi));
+  const { minMidi, maxMidi } = range37Bounds.value;
+  const clamped = Math.max(minMidi, Math.min(maxMidi, midi));
   const totalPx = totalWhites.value * whiteKeyPx.value;
-  const ratio = (clamped - 48) / (84 - 48);
+  const ratio = (clamped - minMidi) / Math.max(1, maxMidi - minMidi);
   return ratio * totalPx;
 }
 
@@ -344,10 +360,19 @@ watch(
 function handlePointerDown(midi: number, e: PointerEvent): void {
   engineRuntime.instrument.unlockSync();
   e.preventDefault();
+  const prevMidi = activePointers.get(e.pointerId);
+  if (prevMidi !== undefined && prevMidi !== midi) {
+    activePointers.delete(e.pointerId);
+    deviceStore.triggerVirtualKey(prevMidi, false);
+  }
+  activePointers.set(e.pointerId, midi);
   deviceStore.triggerVirtualKey(midi, true);
 }
 
-function handlePointerUp(midi: number): void {
+function handlePointerUp(midi: number, e?: PointerEvent): void {
+  if (!e) return;
+  if (activePointers.get(e.pointerId) !== midi) return;
+  activePointers.delete(e.pointerId);
   deviceStore.triggerVirtualKey(midi, false);
 }
 
@@ -416,6 +441,10 @@ const keyTrackHeightClass = computed(() => {
 });
 
 onBeforeUnmount(() => {
+  for (const midi of activePointers.values()) {
+    deviceStore.triggerVirtualKey(midi, false);
+  }
+  activePointers.clear();
   busUnsub?.();
   viewportResizeObserver?.disconnect();
   viewportResizeObserver = null;
@@ -555,9 +584,9 @@ onBeforeUnmount(() => {
             "
             :title="wk.label"
             @pointerdown="handlePointerDown(wk.midi, $event)"
-            @pointerup="handlePointerUp(wk.midi)"
-            @pointerleave="handlePointerUp(wk.midi)"
-            @pointercancel="handlePointerUp(wk.midi)"
+            @pointerup="handlePointerUp(wk.midi, $event)"
+            @pointerleave="handlePointerUp(wk.midi, $event)"
+            @pointercancel="handlePointerUp(wk.midi, $event)"
           >
             <span
               v-if="
@@ -592,9 +621,9 @@ onBeforeUnmount(() => {
             }"
             :title="bk.label"
             @pointerdown="handlePointerDown(bk.midi, $event)"
-            @pointerup="handlePointerUp(bk.midi)"
-            @pointerleave="handlePointerUp(bk.midi)"
-            @pointercancel="handlePointerUp(bk.midi)"
+            @pointerup="handlePointerUp(bk.midi, $event)"
+            @pointerleave="handlePointerUp(bk.midi, $event)"
+            @pointercancel="handlePointerUp(bk.midi, $event)"
           >
             <span
               v-if="showBlackKeyLabels"

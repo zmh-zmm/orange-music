@@ -121,25 +121,15 @@ function buildVisualNotes(session: RecordingSession): VisualNote[] {
   const { notes } = resolveRecordingNotesWithPedal(session);
   const trackIds = new Set((session.events || []).map((e) => e.trackId ?? 1));
   const hasMultiTrack = trackIds.size > 1;
-
-  // Map note start+midi back to trackId when dual-track exists
-  const trackLookup = new Map<string, number>();
-  if (hasMultiTrack) {
-    for (const ev of session.events || []) {
-      if (ev.type === 'noteOn' && typeof ev.midi === 'number' && (ev.velocity ?? 84) > 0) {
-        const key = `${Math.round(ev.offsetMs || 0)}:${Math.round(ev.midi)}`;
-        if (!trackLookup.has(key)) {
-          trackLookup.set(key, ev.trackId ?? 1);
-        }
-      }
-    }
-  }
+  const splitPoint =
+    session.instrumentMeta?.splitEnabled && typeof session.instrumentMeta.splitPointMidi === 'number'
+      ? session.instrumentMeta.splitPointMidi
+      : 60;
 
   return notes
+    .filter((n) => n.voiceRole !== 'layer')
     .map((n) => {
-      const key = `${Math.round(n.startSec * 1000)}:${n.midi}`;
-      const trackId = trackLookup.get(key);
-      const isRightHand = hasMultiTrack ? trackId !== 1 : n.midi >= 60;
+      const isRightHand = hasMultiTrack ? n.trackId !== 1 : n.midi >= splitPoint;
       return {
         midi: n.midi,
         startSec: n.startSec,

@@ -233,9 +233,14 @@ const jianpuKeyOptions = computed(() => [
   { value: 'movable', label: msg.practice.jianpuKeyMovable },
 ]);
 
-const isPercussionGuarded = computed(
-  () => instrumentStore.routing.primaryInstrument === 'percussion'
-);
+const isPercussionGuarded = computed(() => {
+  const r = instrumentStore.routing;
+  return (
+    r.primaryInstrument === 'percussion' ||
+    (r.layerEnabled && r.layerInstrument === 'percussion') ||
+    (r.splitEnabled && r.leftInstrument === 'percussion')
+  );
+});
 
 function syncPracticePercussionGuard(): void {
   engineRuntime.instrument.setForceGrandPianoOnly(isPercussionGuarded.value);
@@ -710,10 +715,9 @@ onBeforeUnmount(() => {
   idleBusUnsub?.();
   idleBusUnsub = null;
   clearIdleTimer();
+  sessionStore.setPracticeViewMounted(false);
   sessionStore.stopSession(false);
   sessionStore.disposeBusSubscriptions();
-  sessionStore.setPracticeViewMounted(false);
-  engineRuntime.instrument.setForceGrandPianoOnly(false);
   uiStore.setMusicStandExpanded(false);
 });
 </script>

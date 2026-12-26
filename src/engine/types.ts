@@ -1,5 +1,6 @@
 import type {
   InstrumentId,
+  PianoToneProfile,
   ReverbPresetId,
 } from '../config/audio';
 
@@ -7,7 +8,7 @@ import type {
  * Orange Music 核心领域类型定义（纯 TypeScript，零框架依赖）
  */
 
-export type { InstrumentId, ReverbPresetId };
+export type { InstrumentId, PianoToneProfile, ReverbPresetId };
 
 export type HandPart = 'left' | 'right' | 'both';
 export type PlayMode = 'practice' | 'assessment';
@@ -204,6 +205,9 @@ export interface RecordingEvent {
   /** v0.2 乐器台扩展：记录所属音轨与触发音色 */
   trackId?: 1 | 2;
   instrument?: InstrumentId;
+  /** v1.0.9 扩展：保留 Layer / Split 多声部角色与混音比例（向后兼容旧档案） */
+  voiceRole?: 'primary' | 'layer' | 'split-left';
+  gainScale?: number;
 }
 
 export interface InstrumentRoutingConfig {
@@ -227,6 +231,7 @@ export interface InstrumentArchiveMeta {
   leftInstrument?: InstrumentId;
   reverbPreset?: ReverbPresetId;
   reverbWet?: number;
+  toneProfile?: PianoToneProfile;
   trackCount?: number;
 }
 

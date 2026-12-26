@@ -349,15 +349,15 @@ describe('v1.0.6 Final Bug Sweep & Pre-Release Polish', () => {
     expect(appShellSrc).toContain("uiStore.routeTransitionMode !== 'page-turn'");
     expect(appShellSrc).toContain('uiStore.scrollResetSeq');
 
-    // Version v1.0.8 / 1.0.8 sync
+    // Version v1.0.9 / 1.0.9 sync
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.0.8');
-    expect(APP_CONFIG.version).toBe('v1.0.8');
-    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.0.8');
-    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.0.8');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.0.8');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.0.8');
+    expect(pkg.version).toBe('1.0.9');
+    expect(APP_CONFIG.version).toBe('v1.0.9');
+    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.0.9');
+    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.0.9');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.0.9');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.0.9');
   });
 });

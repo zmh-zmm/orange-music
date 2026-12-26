@@ -175,7 +175,14 @@ function setNoteCount(raw: string): void {
 }
 
 function ensureAudioReady(): void {
-  engineRuntime.instrument.setForceGrandPianoOnly(false);
+  const r = instrumentStore.routing;
+  const needsGrandGuard =
+    r.primaryInstrument === 'percussion' ||
+    (r.layerEnabled && r.layerInstrument === 'percussion') ||
+    (r.splitEnabled && r.leftInstrument === 'percussion') ||
+    r.splitEnabled;
+  engineRuntime.inputBus.setLowKeyShortcutsSuspended(true);
+  engineRuntime.instrument.setForceGrandPianoOnly(needsGrandGuard);
   deviceStore.setAudioAllowed(true);
   engineRuntime.instrument.setMuted(false);
   engineRuntime.instrument.unlockSync();

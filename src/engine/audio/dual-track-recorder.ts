@@ -4,10 +4,12 @@ import type {
   InstrumentId,
   MidiSourceType,
   NoteEvent,
+  PianoToneProfile,
   RecordingEvent,
   RecordingSession,
   ReverbPresetId,
 } from '../types';
+import type { ResolvedKeyVoice } from './instrument-engine';
 
 export type DualTrackId = 1 | 2;
 
@@ -30,6 +32,7 @@ export interface InstrumentPatchSnapshot {
   leftInstrument: InstrumentId;
   reverbPreset: ReverbPresetId;
   reverbWet: number;
+  toneProfile?: PianoToneProfile;
 }
 
 function createEmptyTrack(id: DualTrackId, instrument: InstrumentId = 'grand_piano'): DualTrackData {
@@ -116,6 +119,7 @@ export function buildMergedArchiveSession(params: {
     leftInstrument: params.snapshot.leftInstrument,
     reverbPreset: params.snapshot.reverbPreset,
     reverbWet: params.snapshot.reverbWet,
+    toneProfile: params.snapshot.toneProfile,
     trackCount: activeTracks.length,
   };
 
@@ -144,15 +148,35 @@ export function buildMergedArchiveSession(params: {
  * - 录制 Track 2 时若 Track 1 非空且未静音，自动回放 Track 1 伴奏实现实时双轨叠录；
  * - 支持任意轨道静音、清空、同步合轨回放。
  */
+interface OpenRecordedVoice {
+  midi: number;
+  instrument: InstrumentId;
+  voiceRole?: 'primary' | 'layer' | 'split-left';
+  gainScale?: number;
+}
+
+interface HeartbeatStream {
+  trackId: DualTrackId;
+  events: RecordingEvent[];
+  fallbackInstrument: InstrumentId;
+  cursor: number;
+}
+
 export class DualTrackRecorder {
   private track1: DualTrackData = createEmptyTrack(1);
   private track2: DualTrackData = createEmptyTrack(2);
 
   private activeRecordingTrack: DualTrackId | null = null;
   private recordStartMs = 0;
-  private openNotes = new Map<number, InstrumentId>();
-  private accompanimentTimers: number[] = [];
-  private playbackTimers: number[] = [];
+  private recordingSustainDown = false;
+  private openNotes = new Map<string, OpenRecordedVoice>();
+  private heartbeatId: number | null = null;
+  private heartbeatStartEpoch = 0;
+  private heartbeatTotalMs = 0;
+  private heartbeatStreams: HeartbeatStream[] = [];
+  private heartbeatOnEvent: ((ev: RecordingEvent, fallbackInstrument: InstrumentId) => void) | null = null;
+  private heartbeatOnComplete: (() => void) | null = null;
+  private onTrackChannelStop: ((trackId: DualTrackId) => void) | null = null;
   private playingBack = false;
 
   getTrack(id: DualTrackId): DualTrackData {
@@ -174,17 +198,23 @@ export class DualTrackRecorder {
   setTrackMuted(id: DualTrackId, muted: boolean): void {
     const t = id === 1 ? this.track1 : this.track2;
     t.muted = muted;
+    if (muted) {
+      this.onTrackChannelStop?.(id);
+    }
   }
 
   clearTrack(id: DualTrackId): void {
     if (this.activeRecordingTrack === id) {
       this.stopRecording(typeof performance !== 'undefined' ? performance.now() : Date.now());
     }
+    this.onTrackChannelStop?.(id);
     if (id === 1) {
       this.track1 = createEmptyTrack(1, this.track1.instrument);
     } else {
       this.track2 = createEmptyTrack(2, this.track2.instrument);
     }
+    // 同步移除正在心跳回放中的已清空轨道流
+    this.heartbeatStreams = this.heartbeatStreams.filter((s) => s.trackId !== id);
   }
 
   startRecording(
@@ -192,7 +222,8 @@ export class DualTrackRecorder {
     nowMs: number,
     instrument: InstrumentId,
     onAccompanimentEvent?: (ev: RecordingEvent, trackInstrument: InstrumentId) => void,
-    onAccompanimentComplete?: () => void
+    onAccompanimentComplete?: () => void,
+    onChannelStop?: (trackId: DualTrackId) => void
   ): void {
     this.stopPlayback();
     if (this.activeRecordingTrack !== null) {
@@ -208,34 +239,71 @@ export class DualTrackRecorder {
 
     this.activeRecordingTrack = id;
     this.recordStartMs = nowMs;
+    this.recordingSustainDown = false;
     this.openNotes.clear();
+    this.onTrackChannelStop = onChannelStop ?? null;
 
-    // 录制第 2 轨时若第 1 轨有伴奏内容且未静音，同步触发第 1 轨伴奏回放
+    // 录制第 2 轨时若第 1 轨有伴奏内容且未静音，使用单心跳前瞻调度同步回放第 1 轨伴奏
     if (id === 2 && !this.track1.muted && this.track1.events.length > 0 && onAccompanimentEvent) {
-      this.scheduleEventsPlayback(
-        this.track1.events,
-        this.track1.instrument,
-        this.accompanimentTimers,
+      this.startHeartbeatScheduler(
+        [
+          {
+            trackId: 1,
+            events: [...this.track1.events].sort((a, b) => a.offsetMs - b.offsetMs),
+            fallbackInstrument: this.track1.instrument,
+            cursor: 0,
+          },
+        ],
+        Math.max(200, this.track1.durationMs + 200),
         onAccompanimentEvent,
-        this.track1.durationMs,
-        onAccompanimentComplete
+        () => {
+          onAccompanimentComplete?.();
+        }
       );
     }
   }
 
-  recordNoteEvent(ev: NoteEvent, instrument: InstrumentId): void {
+  recordNoteVoices(ev: NoteEvent, voices: ResolvedKeyVoice[]): void {
+    if (this.activeRecordingTrack === null || voices.length === 0) return;
+    for (const voice of voices) {
+      this.recordNoteEvent(ev, voice.instrument, {
+        voiceRole: voice.role,
+        gainScale: voice.gainRatio,
+      });
+    }
+  }
+
+  recordNoteEvent(
+    ev: NoteEvent,
+    instrument: InstrumentId,
+    opts?: {
+      voiceRole?: 'primary' | 'layer' | 'split-left';
+      gainScale?: number;
+    }
+  ): void {
     if (this.activeRecordingTrack === null) return;
     const track = this.activeRecordingTrack === 1 ? this.track1 : this.track2;
     const offsetMs = Math.max(0, Math.round(ev.timestampMs - this.recordStartMs));
+    const voiceRole = opts?.voiceRole;
+    const gainScale = opts?.gainScale;
+    const openKey = `${ev.midi}:${voiceRole ?? 'primary'}:${instrument}`;
 
     if (ev.type === 'noteOn' && ev.velocity > 0) {
-      this.openNotes.set(ev.midi, instrument);
-      track.noteCount += 1;
+      this.openNotes.set(openKey, {
+        midi: ev.midi,
+        instrument,
+        voiceRole,
+        gainScale,
+      });
+      // 按真实击键计数：开启 Layer 时不重复累加副音色音符数
+      if (voiceRole !== 'layer') {
+        track.noteCount += 1;
+      }
     } else {
-      this.openNotes.delete(ev.midi);
+      this.openNotes.delete(openKey);
     }
 
-    track.events.push({
+    const recEvent: RecordingEvent = {
       type: ev.type,
       midi: ev.midi,
       velocity: ev.velocity,
@@ -243,7 +311,15 @@ export class DualTrackRecorder {
       source: ev.source,
       trackId: this.activeRecordingTrack,
       instrument,
-    });
+    };
+    if (voiceRole !== undefined) {
+      recEvent.voiceRole = voiceRole;
+    }
+    if (gainScale !== undefined && gainScale !== 1) {
+      recEvent.gainScale = gainScale;
+    }
+
+    track.events.push(recEvent);
     if (offsetMs > track.durationMs) {
       track.durationMs = offsetMs;
     }
@@ -253,6 +329,9 @@ export class DualTrackRecorder {
     if (this.activeRecordingTrack === null) return;
     const track = this.activeRecordingTrack === 1 ? this.track1 : this.track2;
     const offsetMs = Math.max(0, Math.round(cc.timestampMs - this.recordStartMs));
+    if (cc.controller === 64) {
+      this.recordingSustainDown = cc.value >= 64;
+    }
 
     track.events.push({
       type: 'cc',
@@ -272,20 +351,36 @@ export class DualTrackRecorder {
     const track = id === 1 ? this.track1 : this.track2;
     const finalOffset = Math.max(track.durationMs, Math.max(0, Math.round(nowMs - this.recordStartMs)));
 
-    for (const [midi, instrument] of this.openNotes.entries()) {
-      track.events.push({
+    for (const open of this.openNotes.values()) {
+      const closeEv: RecordingEvent = {
         type: 'noteOff',
-        midi,
+        midi: open.midi,
         velocity: 0,
         offsetMs: finalOffset,
         trackId: id,
-        instrument,
-      });
+        instrument: open.instrument,
+      };
+      if (open.voiceRole !== undefined) closeEv.voiceRole = open.voiceRole;
+      if (open.gainScale !== undefined && open.gainScale !== 1) closeEv.gainScale = open.gainScale;
+      track.events.push(closeEv);
     }
     this.openNotes.clear();
+
+    // 停录闭合延音踏板：若停录时踏板仍踩下，末尾自动补发 CC64=0 防下次叠录全程糊音
+    if (this.recordingSustainDown) {
+      track.events.push({
+        type: 'cc',
+        controller: 64,
+        value: 0,
+        offsetMs: finalOffset,
+        trackId: id,
+      });
+      this.recordingSustainDown = false;
+    }
     track.durationMs = finalOffset;
 
-    this.clearTimers(this.accompanimentTimers);
+    this.stopHeartbeatScheduler();
+    this.onTrackChannelStop = null;
     onStopCleanup?.();
     this.activeRecordingTrack = null;
     return this.getTrack(id);
@@ -293,7 +388,8 @@ export class DualTrackRecorder {
 
   startCombinedPlayback(
     onEvent: (ev: RecordingEvent, fallbackInstrument: InstrumentId) => void,
-    onComplete: () => void
+    onComplete: () => void,
+    onChannelStop?: (trackId: DualTrackId) => void
   ): number {
     this.stopPlayback();
 
@@ -311,28 +407,45 @@ export class DualTrackRecorder {
     );
 
     this.playingBack = true;
-    for (const track of activeTracks) {
-      this.scheduleEventsPlayback(track.events, track.instrument, this.playbackTimers, onEvent);
-    }
+    this.onTrackChannelStop = onChannelStop ?? null;
+    const streams: HeartbeatStream[] = activeTracks.map((t) => ({
+      trackId: t.id,
+      events: [...t.events].sort((a, b) => a.offsetMs - b.offsetMs),
+      fallbackInstrument: t.instrument,
+      cursor: 0,
+    }));
 
-    if (typeof window !== 'undefined') {
-      const endId = window.setTimeout(() => {
+    this.startHeartbeatScheduler(
+      streams,
+      totalMs + 280,
+      onEvent,
+      () => {
         this.playingBack = false;
+        this.onTrackChannelStop = null;
         onComplete();
-      }, totalMs + 280);
-      this.playbackTimers.push(endId);
-    } else {
-      this.playingBack = false;
-      onComplete();
-    }
+      }
+    );
 
     return totalMs;
   }
 
   stopPlayback(onStop?: () => void): void {
     this.playingBack = false;
-    this.clearTimers(this.playbackTimers);
+    this.stopHeartbeatScheduler();
+    this.onTrackChannelStop = null;
     onStop?.();
+  }
+
+  getReferencedInstruments(): InstrumentId[] {
+    const ids = new Set<InstrumentId>();
+    for (const track of [this.track1, this.track2]) {
+      if (track.muted || track.events.length === 0) continue;
+      ids.add(track.instrument);
+      for (const ev of track.events) {
+        if (ev.instrument) ids.add(ev.instrument);
+      }
+    }
+    return Array.from(ids);
   }
 
   hasAnyAudio(): boolean {
@@ -364,40 +477,69 @@ export class DualTrackRecorder {
   }
 
   dispose(): void {
-    this.clearTimers(this.accompanimentTimers);
-    this.clearTimers(this.playbackTimers);
+    this.stopHeartbeatScheduler();
     this.activeRecordingTrack = null;
+    this.recordingSustainDown = false;
     this.playingBack = false;
+    this.onTrackChannelStop = null;
     this.openNotes.clear();
   }
 
-  private scheduleEventsPlayback(
-    events: RecordingEvent[],
-    trackInstrument: InstrumentId,
-    timerPool: number[],
-    onEvent: (ev: RecordingEvent, trackInstrument: InstrumentId) => void,
-    totalDurationMs?: number,
-    onDone?: () => void
+  private startHeartbeatScheduler(
+    streams: HeartbeatStream[],
+    totalDurationMs: number,
+    onEvent: (ev: RecordingEvent, fallbackInstrument: InstrumentId) => void,
+    onDone: () => void
   ): void {
-    if (typeof window === 'undefined') return;
-    for (const ev of events) {
-      const tid = window.setTimeout(() => {
-        onEvent(ev, ev.instrument ?? trackInstrument);
-      }, Math.max(0, ev.offsetMs));
-      timerPool.push(tid);
+    this.stopHeartbeatScheduler();
+    if (typeof window === 'undefined') {
+      onDone();
+      return;
     }
-    if (onDone && totalDurationMs !== undefined) {
-      const endId = window.setTimeout(onDone, Math.max(200, totalDurationMs + 200));
-      timerPool.push(endId);
+
+    this.heartbeatStreams = streams;
+    this.heartbeatStartEpoch = performance.now();
+    this.heartbeatTotalMs = Math.max(200, totalDurationMs);
+    this.heartbeatOnEvent = onEvent;
+    this.heartbeatOnComplete = onDone;
+
+    const tick = () => {
+      const elapsedMs = performance.now() - this.heartbeatStartEpoch;
+      const lookaheadMs = elapsedMs + 22;
+
+      for (const stream of this.heartbeatStreams) {
+        const track = stream.trackId === 1 ? this.track1 : this.track2;
+        while (
+          stream.cursor < stream.events.length &&
+          stream.events[stream.cursor].offsetMs <= lookaheadMs
+        ) {
+          const ev = stream.events[stream.cursor++];
+          // 实时检查轨道静音状态：静音中直接跳过，绝不发幽灵音
+          if (track.muted) continue;
+          this.heartbeatOnEvent?.(ev, ev.instrument ?? stream.fallbackInstrument);
+        }
+      }
+
+      if (elapsedMs >= this.heartbeatTotalMs) {
+        const doneCb = this.heartbeatOnComplete;
+        this.stopHeartbeatScheduler();
+        doneCb?.();
+      }
+    };
+
+    tick();
+    if (this.heartbeatStreams.length > 0) {
+      this.heartbeatId = window.setInterval(tick, 20);
     }
   }
 
-  private clearTimers(pool: number[]): void {
-    if (typeof window !== 'undefined') {
-      for (const id of pool) {
-        window.clearTimeout(id);
-      }
+  private stopHeartbeatScheduler(): void {
+    if (this.heartbeatId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.heartbeatId);
     }
-    pool.length = 0;
+    this.heartbeatId = null;
+    this.heartbeatStreams = [];
+    this.heartbeatOnEvent = null;
+    this.heartbeatOnComplete = null;
   }
 }

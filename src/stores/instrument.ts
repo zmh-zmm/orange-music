@@ -20,7 +20,11 @@ import {
   DEFAULT_ROUTING_CONFIG,
   resolveKeyVoices,
 } from '../engine/audio/instrument-engine';
-import type { InstrumentRoutingConfig, MidiSourceType } from '../engine/types';
+import type {
+  InstrumentRoutingConfig,
+  MidiSourceType,
+  RecordingEvent,
+} from '../engine/types';
 import { practiceRepository } from '../storage/repository';
 import { engineRuntime, useDeviceStore } from './device';
 import { useLibraryStore } from './library';
@@ -143,25 +147,35 @@ export const useInstrumentStore = defineStore('instrument', () => {
   }
 
   function dispatchRecordedEvent(
-    midiEvent: { type: 'noteOn' | 'noteOff' | 'cc'; midi?: number; velocity?: number; controller?: number; value?: number },
+    midiEvent: RecordingEvent,
     fallbackInstrument: InstrumentId
   ): void {
+    const channelId = midiEvent.trackId ? `track-${midiEvent.trackId}` : 'track-1';
+    const inst = midiEvent.instrument ?? fallbackInstrument;
+    const gainScale = midiEvent.gainScale ?? 1.0;
+
     if (midiEvent.type === 'noteOn' && midiEvent.midi !== undefined) {
       engineRuntime.instrument.noteOn(
         midiEvent.midi,
         midiEvent.velocity ?? 84,
-        fallbackInstrument
+        inst,
+        gainScale,
+        channelId
       );
-      const next = new Set(activePlaybackMidis.value);
-      next.add(midiEvent.midi);
-      activePlaybackMidis.value = next;
+      if (midiEvent.voiceRole !== 'layer') {
+        const next = new Set(activePlaybackMidis.value);
+        next.add(midiEvent.midi);
+        activePlaybackMidis.value = next;
+      }
     } else if (midiEvent.type === 'noteOff' && midiEvent.midi !== undefined) {
-      engineRuntime.instrument.noteOff(midiEvent.midi, fallbackInstrument);
-      const next = new Set(activePlaybackMidis.value);
-      next.delete(midiEvent.midi);
-      activePlaybackMidis.value = next;
+      engineRuntime.instrument.noteOff(midiEvent.midi, inst, channelId);
+      if (midiEvent.voiceRole !== 'layer') {
+        const next = new Set(activePlaybackMidis.value);
+        next.delete(midiEvent.midi);
+        activePlaybackMidis.value = next;
+      }
     } else if (midiEvent.type === 'cc' && midiEvent.controller === 64) {
-      engineRuntime.instrument.setSustain((midiEvent.value ?? 0) >= 64);
+      engineRuntime.instrument.setSustain((midiEvent.value ?? 0) >= 64, channelId);
     }
   }
 
@@ -180,8 +194,7 @@ export const useInstrumentStore = defineStore('instrument', () => {
       busNoteUnsub = engineRuntime.inputBus.onNote((ev) => {
         if (recordingTrackId.value === null) return;
         const resolved = resolveKeyVoices(ev.midi, routing.value);
-        const primaryRole = resolved[0]?.instrument ?? routing.value.primaryInstrument;
-        recorder.recordNoteEvent(ev, primaryRole);
+        recorder.recordNoteVoices(ev, resolved);
         syncTracksFromRecorder();
       });
     }
@@ -232,6 +245,7 @@ export const useInstrumentStore = defineStore('instrument', () => {
 
   function enterInstrumentConsole(): void {
     ensureListeners();
+    engineRuntime.inputBus.setLowKeyShortcutsSuspended(true);
     engineRuntime.instrument.setForceGrandPianoOnly(false);
     deviceStore.setAudioAllowed(true);
     applyRoutingAndReverbToEngine();
@@ -246,8 +260,8 @@ export const useInstrumentStore = defineStore('instrument', () => {
       stopCombinedPlayback();
     }
     activePlaybackMidis.value = new Set();
+    engineRuntime.instrument.clearPinnedPlaybackInstruments();
     engineRuntime.instrument.stopAll(true);
-    applyRoutingAndReverbToEngine();
   }
 
   function loadPresetConfig(cfg: InstrumentPresetConfig, preview = false): void {
@@ -384,13 +398,22 @@ export const useInstrumentStore = defineStore('instrument', () => {
     persistActivePatch();
   }
 
-  function startTrackRecord(id: DualTrackId): void {
+  async function startTrackRecord(id: DualTrackId): Promise<void> {
     engineRuntime.instrument.unlockSync();
     ensureListeners();
     deviceStore.setAudioAllowed(true);
     isPlayingBack.value = false;
     stopTicker();
     activePlaybackMidis.value = new Set();
+
+    // T2 叠录前预加载 T1 涉及的全部真采样乐器，防止 LRU 降级为合成器
+    if (id === 2 && !track1.value.muted && track1.value.events.length > 0) {
+      const refs = new Set<InstrumentId>([track1.value.instrument]);
+      for (const ev of track1.value.events) {
+        if (ev.instrument) refs.add(ev.instrument);
+      }
+      await engineRuntime.instrument.preloadInstruments(Array.from(refs));
+    }
 
     recordingTrackId.value = id;
     recorder.startRecording(
@@ -402,6 +425,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
       },
       () => {
         activePlaybackMidis.value = new Set();
+      },
+      (trackId) => {
+        engineRuntime.instrument.stopChannel(`track-${trackId}`, true);
       }
     );
     syncTracksFromRecorder();
@@ -410,7 +436,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
   function stopTrackRecord(): void {
     if (recordingTrackId.value === null) return;
     recorder.stopRecording(performance.now(), () => {
-      engineRuntime.instrument.stopAll(false);
+      engineRuntime.instrument.stopChannel('track-1', true);
+      engineRuntime.instrument.stopChannel('track-2', true);
+      engineRuntime.instrument.clearPinnedPlaybackInstruments();
     });
     recordingTrackId.value = null;
     activePlaybackMidis.value = new Set();
@@ -431,7 +459,7 @@ export const useInstrumentStore = defineStore('instrument', () => {
     syncTracksFromRecorder();
   }
 
-  function startCombinedPlayback(): void {
+  async function startCombinedPlayback(): Promise<void> {
     if (isPlayingBack.value) {
       stopCombinedPlayback();
       return;
@@ -445,14 +473,19 @@ export const useInstrumentStore = defineStore('instrument', () => {
     deviceStore.setAudioAllowed(true);
     activePlaybackMidis.value = new Set();
     playbackProgressMs.value = 0;
-    playStartEpoch = performance.now();
 
+    await engineRuntime.instrument.preloadInstruments(recorder.getReferencedInstruments());
+
+    playStartEpoch = performance.now();
     const totalMs = recorder.startCombinedPlayback(
       (ev, fallbackInst) => {
         dispatchRecordedEvent(ev, fallbackInst);
       },
       () => {
         stopCombinedPlayback();
+      },
+      (trackId) => {
+        engineRuntime.instrument.stopChannel(`track-${trackId}`, true);
       }
     );
 
@@ -470,7 +503,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
   function stopCombinedPlayback(): void {
     stopTicker();
     recorder.stopPlayback(() => {
-      engineRuntime.instrument.stopAll(true);
+      engineRuntime.instrument.stopChannel('track-1', true);
+      engineRuntime.instrument.stopChannel('track-2', true);
+      engineRuntime.instrument.clearPinnedPlaybackInstruments();
     });
     isPlayingBack.value = false;
     playbackProgressMs.value = 0;
@@ -489,6 +524,7 @@ export const useInstrumentStore = defineStore('instrument', () => {
         ...routing.value,
         reverbPreset: reverbPreset.value,
         reverbWet: reverbWet.value,
+        toneProfile: toneProfile.value,
       },
       resolveSourceMidi()
     );
