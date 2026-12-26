@@ -22,6 +22,7 @@ import type {
   ParsedScore,
   HandPart,
 } from '../engine/types';
+import { useUiStore } from './ui';
 
 /**
  * 纯 TS 硬件、真实采样音频与节拍器引擎单例（脱离 Vue 深层响应式代理）
@@ -71,6 +72,7 @@ export function mapDeviceError(
 }
 
 export const useDeviceStore = defineStore('device', () => {
+  const uiStore = useUiStore();
   const bleConnected = ref(false);
   const bleDeviceName = ref<string | null>(null);
   const bleError = ref<string | null>(null);
@@ -108,6 +110,9 @@ export const useDeviceStore = defineStore('device', () => {
     }
     if (mockBleConnected.value) {
       return isEn ? 'Simulated BLE Piano' : '模拟 BLE 演示琴';
+    }
+    if (uiStore.isCoarseTouchDevice) {
+      return isEn ? enUSMessages.devices.sourceTouch : zhCNMessages.devices.sourceTouch;
     }
     if (keyboardEnabled.value) {
       return isEn ? 'Computer Keyboard' : '电脑键盘映射';

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   ArrowLeft,
@@ -52,7 +52,24 @@ const KEY_ROOT_OPTIONS = [
 const keyRoot = ref<number>(0);
 const scaleMode = ref<EarScaleMode>('major');
 const noteCount = ref<3 | 4 | 5 | 6>(4);
-const keyboardRange = ref<'37' | '88'>('37');
+const keyboardRange = ref<'37' | '88'>(
+  uiStore.isDesktopLayout && !uiStore.isCoarseTouchDevice ? '88' : '37'
+);
+const userToggledRange = ref(false);
+
+function setKeyboardRange(val: '37' | '88'): void {
+  userToggledRange.value = true;
+  keyboardRange.value = val;
+}
+
+watch(
+  [() => uiStore.isDesktopLayout, () => uiStore.isCoarseTouchDevice],
+  ([isDesktop, isTouch]) => {
+    if (!userToggledRange.value) {
+      keyboardRange.value = isDesktop && !isTouch ? '88' : '37';
+    }
+  }
+);
 
 const challenge = ref<EarChallenge>(
   generateEarChallenge({
@@ -531,7 +548,7 @@ onBeforeUnmount(() => {
             size="sm"
             :model-value="keyboardRange"
             :options="rangeOptions"
-            @update:model-value="keyboardRange = $event as '37' | '88'"
+            @update:model-value="setKeyboardRange($event as '37' | '88')"
           />
         </div>
       </div>

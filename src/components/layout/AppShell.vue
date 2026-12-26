@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   Bluetooth,
   Keyboard,
+  Piano,
   Radio,
   Usb,
   Settings,
@@ -100,6 +101,7 @@ const activeDeviceIcon = computed(() => {
   if (deviceStore.activeSource === 'ble') return Bluetooth;
   if (deviceStore.activeSource === 'usb') return Usb;
   if (deviceStore.activeSource === 'mock-ble') return Radio;
+  if (uiStore.isCoarseTouchDevice) return Piano;
   return Keyboard;
 });
 
@@ -171,14 +173,26 @@ function syncViewportDimensions(): void {
   uiStore.setViewportSize(w, h);
 }
 
+let coarsePointerMediaQuery: MediaQueryList | null = null;
+function handleCoarsePointerChange(ev: MediaQueryListEvent): void {
+  uiStore.setCoarseTouchDevice(ev.matches);
+}
+
 onMounted(() => {
   syncViewportDimensions();
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    coarsePointerMediaQuery = window.matchMedia('(pointer: coarse) and (hover: none)');
+    uiStore.setCoarseTouchDevice(coarsePointerMediaQuery.matches);
+    coarsePointerMediaQuery.addEventListener?.('change', handleCoarsePointerChange);
+  }
   window.addEventListener('resize', syncViewportDimensions, { passive: true });
   window.addEventListener('orientationchange', syncViewportDimensions, { passive: true });
   window.visualViewport?.addEventListener('resize', syncViewportDimensions, { passive: true });
 });
 
 onBeforeUnmount(() => {
+  coarsePointerMediaQuery?.removeEventListener?.('change', handleCoarsePointerChange);
+  coarsePointerMediaQuery = null;
   window.removeEventListener('resize', syncViewportDimensions);
   window.removeEventListener('orientationchange', syncViewportDimensions);
   window.visualViewport?.removeEventListener('resize', syncViewportDimensions);

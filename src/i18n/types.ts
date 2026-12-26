@@ -64,6 +64,8 @@ export interface LocaleMessages {
   modes: {
     practice: string;
     assessment: string;
+    practiceToolbar: string;
+    assessmentToolbar: string;
     practiceCompact: string;
     assessmentCompact: string;
     practiceShort: string;
@@ -100,6 +102,7 @@ export interface LocaleMessages {
     sourceUsb: string;
     sourceMock: string;
     sourceKeyboard: string;
+    sourceTouch: string;
     errCancelled: string;
     errPermissionDenied: string;
     errHttpsRequired: string;

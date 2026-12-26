@@ -1,6 +1,6 @@
-# Development History Archive (`v0.1` -> `v1.0.7`)
+# Development History Archive (`v0.1` -> `v1.0.8`)
 
-本目录归档了 **Orange Music** 从最初原型（`v0.1`）演进至 `v1.0.7` 的全部阶段性工程任务书与审评文档，用于追溯架构拆解、功能上线、视觉体系重塑与审计加固过程。
+本目录归档了 **Orange Music** 从最初原型（`v0.1`）演进至 `v1.0.8` 的全部阶段性工程任务书与审评文档，用于追溯架构拆解、功能上线、视觉体系重塑与审计加固过程。
 
 ## 版本演进脉络 / Version Timeline
 
@@ -24,3 +24,4 @@
 | **v1.0.5** | 盲评收官精修：手机竖屏瀑布流与琴键 1:1 视口实时对齐、深色模式全站除穿帮（Hero `mix-blend-lighten` / 混响激活 / 柔化迷你键 / 练耳语义对比 / 去 GATT UUID）、桌面 Toast 迁至顶栏右上角、动态设备图标、琴房 1440 首屏直达键盘、统一弹窗 `useDialogA11y` 焦点陷阱与 P2 细节清扫 | `PROMPT_V105_FINAL_DESIGN_POLISH.md` |
 | **v1.0.6** | 公网发布前最终扫尾：简谱对比度与 4 处暗色漏色清零、桌面/手机两处导航错位修复、瀑布流加载层与 `@input` 实时滑条齐平、手机隐藏键盘防压键与横屏/1024px 谱高释放、`SideMenuDrawer` 焦点陷阱与 12 处表单无障碍补齐、高清夜曲封面重导及 `page-turn` 翻页防闪跳 | `PROMPT_V106_FINAL_BUG_SWEEP.md` |
 | **v1.0.7** | 跨端比例重构：新增 `isWebStudioLayout` 统一平板（`768–1023px`）与桌面（`>=1024px`）网页工作室形态，落地 4 档原生 `html` 阶梯 `rem` 基准（零 `CSS zoom`）、平板去底栏直通杂志首页与单行练琴台（默认触屏 37 键、桌面 88 键减高至 `88px`）、全站琴房/档案/设置/录音/练耳 `md:` 多栏重构 | `PROMPT_V107_WEB_SCALE_TABLET_DESKTOP.md` |
+| **v1.0.8** | 精准补丁：修复练琴台 B1 模式分段「测评模…」截断与中间空档（对称「练习模式 / 无声测评」+ `1024px` 提前释放 70/85/100% 降速），新增 `uiStore.isCoarseTouchDevice` 触屏指针感知，大尺寸横屏平板免弹电脑键盘横幅、默认 37 键宽键（保留手动切 88 键）、净化白键电脑键帽与 `A0` 提示、顶栏设备胶囊显示「触屏弹奏」 | `PROMPT_V108_TOUCH_TABLET_AND_TOOLBAR_POLISH.md` |

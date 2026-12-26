@@ -64,6 +64,8 @@ export const enUSMessages: LocaleMessages = {
   modes: {
     practice: 'Practice',
     assessment: 'Test (Muted)',
+    practiceToolbar: 'Practice',
+    assessmentToolbar: 'Silent Test',
     practiceCompact: 'Practice',
     assessmentCompact: 'Test',
     practiceShort: 'Practice',
@@ -100,6 +102,7 @@ export const enUSMessages: LocaleMessages = {
     sourceUsb: 'USB',
     sourceMock: 'Sim',
     sourceKeyboard: 'Keys',
+    sourceTouch: 'Touch Piano',
     errCancelled: 'Selection cancelled or no matching MIDI device found. Ensure your piano is powered on and try again.',
     errPermissionDenied: 'Browser permission for MIDI/Bluetooth was denied. Allow access in site settings and retry.',
     errHttpsRequired: 'Connecting hardware requires a secure HTTPS or localhost origin.',

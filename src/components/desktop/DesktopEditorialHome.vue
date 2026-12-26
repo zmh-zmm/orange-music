@@ -10,6 +10,7 @@ import {
   Keyboard,
   Moon,
   Music,
+  Piano,
   Plus,
   Radio,
   Search,
@@ -111,6 +112,7 @@ const activeDeviceIcon = computed(() => {
   if (deviceStore.activeSource === 'ble') return Bluetooth;
   if (deviceStore.activeSource === 'usb') return Usb;
   if (deviceStore.activeSource === 'mock-ble') return Radio;
+  if (uiStore.isCoarseTouchDevice) return Piano;
   return Keyboard;
 });
 const previewNotationMode = ref<'staff' | 'jianpu'>('staff');

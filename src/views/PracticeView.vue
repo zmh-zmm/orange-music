@@ -69,9 +69,12 @@ const showScorePickerSheet = ref(false);
 const showQuickGuide = ref(false);
 const scoreZoom = ref(1.0);
 const expandedRangeMode = ref<'37' | '88'>(
-  uiStore.isCompactStandViewport ? '37' : '88'
+  uiStore.isCompactStandViewport || uiStore.isCoarseTouchDevice ? '37' : '88'
 );
-const desktopRangeMode = ref<'37' | '88'>('88');
+const desktopRangeMode = ref<'37' | '88'>(
+  uiStore.isCoarseTouchDevice ? '37' : '88'
+);
+const userToggledDesktopRange = ref(false);
 const tabletRangeMode = ref<'37' | '88'>('37');
 const keyboardViewport = ref({ startRatio: 0, endRatio: 1 });
 const paramsSectionFilter = ref<'all' | 'tempo' | 'display' | 'studio'>('all');
@@ -165,6 +168,7 @@ const keyboardRangeModel = computed<'37' | '88'>({
     if (isExpanded.value) {
       expandedRangeMode.value = val;
     } else if (uiStore.isDesktopLayout) {
+      userToggledDesktopRange.value = true;
       desktopRangeMode.value = val;
     } else {
       tabletRangeMode.value = val;
@@ -172,9 +176,23 @@ const keyboardRangeModel = computed<'37' | '88'>({
   },
 });
 
+watch(
+  () => uiStore.isCoarseTouchDevice,
+  (isTouch) => {
+    if (!userToggledDesktopRange.value) {
+      desktopRangeMode.value = isTouch ? '37' : '88';
+    }
+  }
+);
+
 const modeOptions = computed(() => [
   { value: 'practice', label: msg.modes.practice, activeAccent: 'brand' as const },
   { value: 'assessment', label: msg.modes.assessment, activeAccent: 'amber' as const },
+]);
+
+const toolbarModeOptions = computed(() => [
+  { value: 'practice', label: msg.modes.practiceToolbar, activeAccent: 'brand' as const },
+  { value: 'assessment', label: msg.modes.assessmentToolbar, activeAccent: 'amber' as const },
 ]);
 
 const compactModeOptions = computed(() => [
@@ -555,6 +573,7 @@ onMounted(() => {
 
   if (
     uiStore.isDesktopLayout &&
+    !uiStore.isCoarseTouchDevice &&
     !readGuideSeen(PRACTICE_GUIDE_KEY) &&
     !deviceStore.bleConnected &&
     !deviceStore.usbConnected &&
@@ -611,12 +630,14 @@ watch(
 
 watch(isExpanded, (expanded) => {
   if (expanded) {
-    // 手机横屏大谱架默认使用宽大好点的 37 键智能追踪，桌面大屏默认 88 键
-    expandedRangeMode.value = uiStore.isCompactStandViewport ? '37' : '88';
+    // 手机横屏与触屏平板大谱架默认使用宽大好点的 37 键智能追踪，非触屏桌面默认 88 键
+    expandedRangeMode.value =
+      uiStore.isCompactStandViewport || uiStore.isCoarseTouchDevice ? '37' : '88';
   }
   if (
     expanded &&
     !uiStore.isCompactStandViewport &&
+    !uiStore.isCoarseTouchDevice &&
     !readGuideSeen(STAND_GUIDE_KEY) &&
     sessionStore.mode === 'practice' &&
     !sessionStore.isSessionActive
@@ -833,7 +854,8 @@ onBeforeUnmount(() => {
         <div class="flex items-center gap-2 lg:gap-2.5 min-w-0 flex-1">
           <button
             type="button"
-            class="h-8 lg:h-9 px-2.5 lg:px-3 rounded-xl flex items-center justify-between gap-1.5 text-left min-w-[8.5rem] md:max-w-[11.5rem] lg:max-w-[14rem] xl:max-w-[16.5rem] press-feedback"
+            data-testid="desktop-score-picker-btn"
+            class="h-8 lg:h-9 px-2.5 lg:px-3 rounded-xl flex items-center justify-between gap-1.5 text-left min-w-[9rem] md:max-w-[13rem] lg:max-w-[18rem] xl:max-w-[19rem] press-feedback"
             :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }"
             @click="showScorePickerSheet = true"
           >
@@ -844,18 +866,22 @@ onBeforeUnmount(() => {
             <ChevronDown class="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
           </button>
 
-          <div class="w-[10.5rem] lg:w-[12.25rem] xl:w-[15rem] shrink-0">
+          <div
+            data-testid="desktop-mode-segment"
+            class="min-w-[11.5rem] lg:min-w-[13rem] w-auto shrink-0"
+          >
             <SegmentedControl
               size="sm"
               :model-value="sessionStore.mode"
-              :options="modeOptions"
+              :options="toolbarModeOptions"
               @update:model-value="requestModeSwitch($event as PlayMode)"
             />
           </div>
 
           <div
             v-if="sessionStore.mode === 'practice'"
-            class="hidden xl:flex items-center gap-1 rounded-xl p-0.5 shrink-0"
+            data-testid="desktop-speed-presets"
+            class="hidden lg:flex items-center gap-1 rounded-xl p-0.5 shrink-0"
             :style="{ backgroundColor: 'var(--bg-subtle)' }"
           >
             <button

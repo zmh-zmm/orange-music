@@ -88,6 +88,15 @@ export interface ToastItem {
   tone: ToastTone;
 }
 
+export function detectCoarseTouchDevice(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  // 仅当主指针为粗略触控（无精准鼠标悬停）时判定为触屏设备；
+  // 避免带触控屏的 Windows 笔记本（主指针为 fine 鼠标）被误判！
+  return window.matchMedia('(pointer: coarse) and (hover: none)').matches;
+}
+
 export const useUiStore = defineStore('ui', () => {
   /** 是否在练琴台激活了「展开大谱架」全屏模式 */
   const musicStandExpanded = ref(false);
@@ -184,6 +193,8 @@ export const useUiStore = defineStore('ui', () => {
   const viewportHeight = ref(
     typeof window !== 'undefined' ? window.innerHeight : 844
   );
+  /** 原生粗略触屏指针感知（如 iPad / 安卓平板全屏浏览器，排除带鼠标的触屏笔记本） */
+  const isCoarseTouchDevice = ref<boolean>(detectCoarseTouchDevice());
 
   const isMobilePortrait = computed(
     () => viewportWidth.value < 768 && viewportHeight.value > viewportWidth.value
@@ -213,6 +224,11 @@ export const useUiStore = defineStore('ui', () => {
   );
 
   const isCompactStandViewport = computed(() => !isWebStudioLayout.value);
+
+  /** 是否优先呈现手指友好 37 键默认键盘（平板、触屏大平板或手机） */
+  const preferTouchFriendlyKeyboard = computed(
+    () => isTabletLayout.value || isCoarseTouchDevice.value || !isDesktopLayout.value
+  );
 
   let toastTimer: number | null = null;
   let toastSeq = 0;
@@ -263,6 +279,10 @@ export const useUiStore = defineStore('ui', () => {
   function setViewportSize(width: number, height: number): void {
     viewportWidth.value = width;
     viewportHeight.value = height;
+  }
+
+  function setCoarseTouchDevice(val: boolean): void {
+    isCoarseTouchDevice.value = val;
   }
 
   function setRouteTransitionMode(mode: RouteTransitionMode): void {
@@ -349,6 +369,7 @@ export const useUiStore = defineStore('ui', () => {
     runnerEasterEggDurationMs,
     viewportWidth,
     viewportHeight,
+    isCoarseTouchDevice,
     isMobilePortrait,
     isCompactLandscape,
     isTabletLayout,
@@ -356,12 +377,14 @@ export const useUiStore = defineStore('ui', () => {
     isWebStudioLayout,
     isStandSimulatedLandscape,
     isCompactStandViewport,
+    preferTouchFriendlyKeyboard,
     setOfflineReady,
     setBootSplashVisible,
     recordLogoTap,
     triggerRunnerEasterEgg,
     dismissRunnerEasterEgg,
     setViewportSize,
+    setCoarseTouchDevice,
     setRouteTransitionMode,
     requestMainScrollReset,
     setScoreNotationMode,

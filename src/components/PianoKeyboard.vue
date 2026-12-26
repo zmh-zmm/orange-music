@@ -451,7 +451,7 @@ onBeforeUnmount(() => {
             </span>
           </template>
           <span v-else class="text-[var(--text-muted)]">
-            {{ msg.devices.keyboardTitle }}
+            {{ uiStore.isCoarseTouchDevice ? msg.devices.sourceTouch : msg.devices.keyboardTitle }}
           </span>
         </template>
         <template v-else-if="mode === 'practice'">
@@ -496,7 +496,8 @@ onBeforeUnmount(() => {
             isExpanded &&
             enableLowKeyShortcuts &&
             !studioMode &&
-            (rangeMode === '88' || deviceStore.hasAnyPianoConnected)
+            (deviceStore.hasAnyPianoConnected ||
+              (rangeMode === '88' && !uiStore.isCoarseTouchDevice))
           "
           data-testid="keyboard-low-key-shortcuts-hint"
           class="hidden md:inline text-[var(--text-muted)]"
@@ -562,9 +563,11 @@ onBeforeUnmount(() => {
               v-if="
                 isExpanded &&
                 deviceStore.keyboardEnabled &&
+                !uiStore.isCoarseTouchDevice &&
                 getKeyboardKeyHint(wk.midi, deviceStore.keyboardOctaveShift)
               "
-              class="text-[11px] font-semibold opacity-75 leading-none mb-1 hidden lg:inline"
+              data-testid="keyboard-pc-keycap"
+              class="text-[9px] font-semibold opacity-60 leading-none mb-0.5 hidden lg:inline"
             >
               {{ getKeyboardKeyHint(wk.midi, deviceStore.keyboardOctaveShift) }}
             </span>

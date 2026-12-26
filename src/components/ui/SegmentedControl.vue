@@ -114,10 +114,10 @@ function handleRadioKeydown(e: KeyboardEvent, idx: number): void {
       role="radio"
       :aria-checked="modelValue === opt.value"
       :tabindex="modelValue === opt.value || (!hasExactMatch && idx === 0) ? 0 : -1"
-      class="relative z-10 flex items-center justify-center gap-1 rounded-[10px] transition-colors press-feedback truncate px-2 focus-ring"
+      class="relative z-10 flex items-center justify-center gap-1 rounded-[10px] transition-colors press-feedback whitespace-nowrap truncate px-2 focus-ring"
       :class="[
         size === 'sm'
-          ? 'min-h-[34px] text-xs lg:min-h-[40px] lg:text-[14px]'
+          ? 'min-h-[32px] text-xs md:min-h-[2.15rem] md:text-[0.875rem]'
           : 'min-h-[38px] text-[13px] lg:min-h-[44px] lg:text-[15px]',
         modelValue === opt.value ? 'font-semibold' : 'font-medium',
       ]"

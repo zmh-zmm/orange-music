@@ -64,6 +64,8 @@ export const zhCNMessages: LocaleMessages = {
   modes: {
     practice: '练习模式',
     assessment: '测评模式 (无声)',
+    practiceToolbar: '练习模式',
+    assessmentToolbar: '无声测评',
     practiceCompact: '练习模式',
     assessmentCompact: '测评模式',
     practiceShort: '练习',
@@ -100,6 +102,7 @@ export const zhCNMessages: LocaleMessages = {
     sourceUsb: 'USB',
     sourceMock: '模拟琴',
     sourceKeyboard: '键盘',
+    sourceTouch: '触屏弹奏',
     errCancelled: '未选择设备或已取消配对，请确认琴端蓝牙/MIDI 已开启后重试。',
     errPermissionDenied: '浏览器拒绝了设备访问权限，请在地址栏权限设置中允许后重试。',
     errHttpsRequired: '需要在 HTTPS 安全链接或 localhost 环境下才能连接硬件设备。',

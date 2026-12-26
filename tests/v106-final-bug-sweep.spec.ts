@@ -237,8 +237,8 @@ describe('v1.0.6 Final Bug Sweep & Pre-Release Polish', () => {
     landscapeKb.unmount();
 
     const practiceSrc = readFileSync(resolve(ROOT, 'src/views/PracticeView.vue'), 'utf8');
-    expect(practiceSrc).toContain('lg:max-w-[14rem] xl:max-w-[16.5rem]');
-    expect(practiceSrc).toContain('lg:w-[12.25rem] xl:w-[15rem]');
+    expect(practiceSrc).toContain('lg:max-w-[18rem] xl:max-w-[19rem]');
+    expect(practiceSrc).toContain('min-w-[11.5rem] lg:min-w-[13rem] w-auto shrink-0');
   });
 
   it('5. SideMenuDrawer 接入 useDialogA11y，全站可见 <input> 补齐 aria-label，LibraryView:734 含 focus-ring 且小热区升级至 36px', async () => {
@@ -349,15 +349,15 @@ describe('v1.0.6 Final Bug Sweep & Pre-Release Polish', () => {
     expect(appShellSrc).toContain("uiStore.routeTransitionMode !== 'page-turn'");
     expect(appShellSrc).toContain('uiStore.scrollResetSeq');
 
-    // Version v1.0.7 / 1.0.7 sync
+    // Version v1.0.8 / 1.0.8 sync
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.0.7');
-    expect(APP_CONFIG.version).toBe('v1.0.7');
-    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.0.7');
-    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.0.7');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.0.7');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.0.7');
+    expect(pkg.version).toBe('1.0.8');
+    expect(APP_CONFIG.version).toBe('v1.0.8');
+    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.0.8');
+    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.0.8');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.0.8');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.0.8');
   });
 });

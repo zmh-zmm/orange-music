@@ -223,12 +223,28 @@ async function scrollToFocusSectionIfRequested(): Promise<void> {
   }
 }
 
-const tabletRangeMode = ref<'37' | '88'>('37');
+const studioRangeMode = ref<'37' | '88'>(
+  uiStore.isDesktopLayout && !uiStore.isCoarseTouchDevice ? '88' : '37'
+);
+const userToggledStudioRange = ref(false);
 const activeStudioRange = computed<'37' | '88'>(() => {
-  if (uiStore.isDesktopLayout) return '88';
-  if (uiStore.isTabletLayout) return tabletRangeMode.value;
+  if (uiStore.isWebStudioLayout) return studioRangeMode.value;
   return '37';
 });
+
+function setStudioRangeMode(range: '37' | '88'): void {
+  userToggledStudioRange.value = true;
+  studioRangeMode.value = range;
+}
+
+watch(
+  [() => uiStore.isDesktopLayout, () => uiStore.isCoarseTouchDevice],
+  ([isDesktop, isTouch]) => {
+    if (!userToggledStudioRange.value) {
+      studioRangeMode.value = isDesktop && !isTouch ? '88' : '37';
+    }
+  }
+);
 
 watch(
   () => route.query.focus,
@@ -807,9 +823,10 @@ onBeforeUnmount(() => {
           </template>
         </span>
         <div class="flex items-center gap-1.5 lg:gap-2">
-          <!-- 平板触屏快捷 37 / 88 键切换 -->
+          <!-- 平板与桌面快捷 37 / 88 键切换 -->
           <div
-            v-if="uiStore.isTabletLayout"
+            v-if="uiStore.isWebStudioLayout"
+            data-testid="instrument-range-switcher"
             class="inline-flex items-center rounded-xl p-0.5 mr-1"
             :style="{ backgroundColor: 'var(--bg-subtle)' }"
           >
@@ -817,11 +834,11 @@ onBeforeUnmount(() => {
               type="button"
               class="h-8 px-2.5 rounded-lg text-xs font-semibold press-feedback focus-ring"
               :style="
-                tabletRangeMode === '37'
+                studioRangeMode === '37'
                   ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
                   : { color: 'var(--text-body)' }
               "
-              @click="tabletRangeMode = '37'"
+              @click="setStudioRangeMode('37')"
             >
               {{ msg.practice.range37Label }}
             </button>
@@ -829,11 +846,11 @@ onBeforeUnmount(() => {
               type="button"
               class="h-8 px-2.5 rounded-lg text-xs font-semibold press-feedback focus-ring"
               :style="
-                tabletRangeMode === '88'
+                studioRangeMode === '88'
                   ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
                   : { color: 'var(--text-body)' }
               "
-              @click="tabletRangeMode = '88'"
+              @click="setStudioRangeMode('88')"
             >
               {{ msg.practice.range88Label }}
             </button>
