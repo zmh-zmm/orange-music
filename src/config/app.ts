@@ -20,7 +20,7 @@ export const APP_CONFIG: AppBrandConfig = {
   name: 'Orange Music',
   shortName: 'Orange',
   subtitle: 'Piano Studio',
-  version: 'v1.0.9',
+  version: 'v1.0.10',
   repoUrl: 'https://github.com/zmh-zmm/orange-music',
   accentHex: '#FF6B2C',
   accentHoverHex: '#FF814C',

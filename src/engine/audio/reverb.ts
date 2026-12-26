@@ -25,9 +25,19 @@ function seededRand(seed: number): () => number {
   };
 }
 
+function hashPresetString(str: string, salt: number): number {
+  let h = (2166136261 ^ salt) >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
 /**
  * 纯 TypeScript 生成双频段分频衰减立体声冲激响应（真 IR 加载前 / 离线极端异常兜底）
- * - 高频空气吸声衰减速率约为低频木质共振的 2.4 倍，叠加柔和早反射扩散，消除白噪声高频毛刺感。
+ * - 高频空气吸声衰减速率约为低频木质共振的 2.4 倍，叠加柔和早反射扩散，消除白噪声高频毛刺感；
+ * - 一阶滤波系数按采样率做时间常数归一化（兼容 44.1k / 48k / 96k），种子基于完整 preset 字符串 FNV-1a 哈希防碰撞。
  */
 export function generateImpulseResponseData(
   sampleRate: number,
@@ -43,8 +53,8 @@ export function generateImpulseResponseData(
   const left = new Float32Array(new ArrayBuffer(length * 4));
   const right = new Float32Array(new ArrayBuffer(length * 4));
 
-  const randL = seededRand(0x4f52414e + preset.length * 97);
-  const randR = seededRand(0x4d555349 + preset.length * 131);
+  const randL = seededRand(hashPresetString(preset, 0x4f52414e));
+  const randR = seededRand(hashPresetString(preset, 0x4d555349));
 
   const preDelaySamples = Math.round(spec.preDelaySec * safeRate);
 
@@ -62,13 +72,16 @@ export function generateImpulseResponseData(
     right[idxR] += tapAmp * 0.54;
   }
 
-  // 2. 双频段分频漫反射（低频暖尾 vs 2.4x 高频空气吸声快速衰减）
+  // 2. 双频段分频漫反射（低频暖尾 vs 2.4x 高频空气吸声快速衰减，按采样率归一化一阶阻尼时间常数）
   let lpLowL = 0;
   let lpLowR = 0;
   let lpMidL = 0;
   let lpMidR = 0;
-  const lowAlpha = 0.08;
-  const highAlpha = Math.max(0.18, Math.min(0.68, 1 - spec.damping * 0.8));
+  const rateScale = 44100 / safeRate;
+  const baseLowAlpha = 0.08;
+  const baseHighAlpha = Math.max(0.18, Math.min(0.68, 1 - spec.damping * 0.8));
+  const lowAlpha = 1 - Math.pow(1 - baseLowAlpha, rateScale);
+  const highAlpha = 1 - Math.pow(1 - baseHighAlpha, rateScale);
 
   for (let i = preDelaySamples; i < length; i++) {
     const progress = (i - preDelaySamples) / Math.max(1, length - preDelaySamples);
@@ -118,9 +131,10 @@ export function generateImpulseResponseData(
 }
 
 /**
- * 并行 Dry / Wet 立体声纯算法双频段卷积混响总线
- * - 纯 TypeScript 生成双频段早反射 + 空气吸声衰减立体声冲激响应，零外部 IR 素材依赖；
- * - 湿声后置 HPF (135Hz) + LPF (5200Hz) 保持低频洁净与木质空气感，同时保留 loadCustomIR 扩展能力。
+ * 并行 Dry / Wet 双 Convolver A/B 无爆音交叉淡变立体声卷积混响总线
+ * - 维护两路并行卷积器（convolverA/wetGainA 与 convolverB/wetGainB），切换空间预设或自定义 IR 时
+ *   仅向静音的非激活槽位载入新 buffer，随后 45ms 平滑交叉淡变，彻底消除切档咔嗒爆音与尾音骤断；
+ * - 湿声后置 HPF (135Hz) + LPF (5200Hz) 保持低频洁净与木质空气感，实时滑条拖动使用 setTargetAtTime 防拉链噪声。
  */
 export class StereoConvolutionReverb {
   readonly input: GainNode;
@@ -128,11 +142,14 @@ export class StereoConvolutionReverb {
 
   private ctx: AudioContext;
   private dryGain: GainNode;
-  private wetGain: GainNode;
-  private convolver: ConvolverNode;
+  private convolverA: ConvolverNode;
+  private convolverB: ConvolverNode;
+  private wetGainA: GainNode;
+  private wetGainB: GainNode;
   private wetHighpass: BiquadFilterNode;
   private wetLowpass: BiquadFilterNode;
 
+  private activeSlot: 'A' | 'B' = 'A';
   private currentPreset: ReverbPresetId = 'studio';
   private wetAmount = 0.22;
   private wetBoost = 0;
@@ -144,8 +161,13 @@ export class StereoConvolutionReverb {
     this.input = ctx.createGain();
     this.output = ctx.createGain();
     this.dryGain = ctx.createGain();
-    this.wetGain = ctx.createGain();
-    this.convolver = ctx.createConvolver();
+
+    this.convolverA = ctx.createConvolver();
+    this.convolverB = ctx.createConvolver();
+    this.wetGainA = ctx.createGain();
+    this.wetGainB = ctx.createGain();
+    this.wetGainA.gain.value = 0;
+    this.wetGainB.gain.value = 0;
 
     this.wetHighpass = ctx.createBiquadFilter();
     this.wetHighpass.type = 'highpass';
@@ -160,15 +182,25 @@ export class StereoConvolutionReverb {
     this.input.connect(this.dryGain);
     this.dryGain.connect(this.output);
 
-    this.input.connect(this.convolver);
-    this.convolver.connect(this.wetHighpass);
+    this.input.connect(this.convolverA);
+    this.convolverA.connect(this.wetGainA);
+    this.wetGainA.connect(this.wetHighpass);
+
+    this.input.connect(this.convolverB);
+    this.convolverB.connect(this.wetGainB);
+    this.wetGainB.connect(this.wetHighpass);
+
     this.wetHighpass.connect(this.wetLowpass);
-    this.wetLowpass.connect(this.wetGain);
-    this.wetGain.connect(this.output);
+    this.wetLowpass.connect(this.output);
 
     this.currentPreset = initialPreset;
     this.wetAmount = Math.max(0, Math.min(0.8, initialWet));
-    this.applyPresetBuffer(initialPreset);
+    if (initialPreset !== 'dry') {
+      const initialBuf = this.getOrCreatePresetBuffer(initialPreset);
+      if (initialBuf) {
+        this.convolverA.buffer = initialBuf;
+      }
+    }
     this.applyMixRamped(true);
   }
 
@@ -180,11 +212,25 @@ export class StereoConvolutionReverb {
     return this.wetAmount;
   }
 
+  getActiveSlot(): 'A' | 'B' {
+    return this.activeSlot;
+  }
+
   setPreset(preset: ReverbPresetId): void {
     if (this.currentPreset === preset) return;
     this.currentPreset = preset;
-    this.applyPresetBuffer(preset);
-    this.applyMixRamped(false);
+
+    if (preset === 'dry') {
+      this.fadeOutActiveToDry();
+      return;
+    }
+
+    const buffer = this.getOrCreatePresetBuffer(preset);
+    if (buffer) {
+      this.crossfadeToBuffer(buffer);
+    } else {
+      this.applyMixRamped(false);
+    }
   }
 
   setWet(wet: number): void {
@@ -222,20 +268,70 @@ export class StereoConvolutionReverb {
     }
   }
 
-  private swapConvolverBufferSmoothly(buffer: AudioBuffer): void {
-    if (this.disposed) return;
-    const now = this.ctx.currentTime;
-    const targetWet = this.computeTargetWet();
-    this.wetGain.gain.cancelScheduledValues(now);
-    this.wetGain.gain.setValueAtTime(this.wetGain.gain.value, now);
-    this.wetGain.gain.linearRampToValueAtTime(0, now + 0.015);
-    this.convolver.buffer = buffer;
-    this.wetGain.gain.linearRampToValueAtTime(targetWet, now + 0.045);
+  private getActiveWetGain(): GainNode {
+    return this.activeSlot === 'A' ? this.wetGainA : this.wetGainB;
   }
 
-  private applyPresetBuffer(preset: ReverbPresetId): void {
+  private getInactiveWetGain(): GainNode {
+    return this.activeSlot === 'A' ? this.wetGainB : this.wetGainA;
+  }
+
+  private swapConvolverBufferSmoothly(buffer: AudioBuffer): void {
+    this.crossfadeToBuffer(buffer);
+  }
+
+  private crossfadeToBuffer(buffer: AudioBuffer): void {
+    if (this.disposed) return;
+    const now = this.ctx.currentTime;
+    const targetDry = this.computeTargetDry();
+    const targetWet = this.computeTargetWet();
+
+    const nextSlot: 'A' | 'B' = this.activeSlot === 'A' ? 'B' : 'A';
+    const nextConvolver = nextSlot === 'A' ? this.convolverA : this.convolverB;
+    const nextWetGain = nextSlot === 'A' ? this.wetGainA : this.wetGainB;
+    const prevWetGain = this.activeSlot === 'A' ? this.wetGainA : this.wetGainB;
+
+    // 1. 先把非激活槽位增益锁为 0，静音状态下写入新 IR buffer（100% 零爆音）
+    nextWetGain.gain.cancelScheduledValues(now);
+    nextWetGain.gain.setValueAtTime(0, now);
+    nextConvolver.buffer = buffer;
+
+    // 2. 45ms 内旧槽位平滑淡出、新槽位平滑淡入、干声同步平滑过渡
+    prevWetGain.gain.cancelScheduledValues(now);
+    prevWetGain.gain.setValueAtTime(prevWetGain.gain.value, now);
+    prevWetGain.gain.linearRampToValueAtTime(0, now + 0.045);
+
+    nextWetGain.gain.linearRampToValueAtTime(targetWet, now + 0.045);
+
+    this.dryGain.gain.cancelScheduledValues(now);
+    this.dryGain.gain.setValueAtTime(this.dryGain.gain.value, now);
+    this.dryGain.gain.linearRampToValueAtTime(targetDry, now + 0.045);
+
+    this.activeSlot = nextSlot;
+  }
+
+  private fadeOutActiveToDry(): void {
+    if (this.disposed) return;
+    const now = this.ctx.currentTime;
+    const targetDry = this.computeTargetDry();
+    const activeWet = this.getActiveWetGain();
+    const inactiveWet = this.getInactiveWetGain();
+
+    activeWet.gain.cancelScheduledValues(now);
+    activeWet.gain.setValueAtTime(activeWet.gain.value, now);
+    activeWet.gain.linearRampToValueAtTime(0, now + 0.045);
+
+    inactiveWet.gain.cancelScheduledValues(now);
+    inactiveWet.gain.setValueAtTime(0, now);
+
+    this.dryGain.gain.cancelScheduledValues(now);
+    this.dryGain.gain.setValueAtTime(this.dryGain.gain.value, now);
+    this.dryGain.gain.linearRampToValueAtTime(targetDry, now + 0.045);
+  }
+
+  private getOrCreatePresetBuffer(preset: ReverbPresetId): AudioBuffer | null {
     if (preset === 'dry') {
-      return;
+      return null;
     }
 
     const cacheKey = `ir:${preset}:${this.ctx.sampleRate}`;
@@ -249,9 +345,7 @@ export class StereoConvolutionReverb {
         this.bufferCache.set(cacheKey, buffer);
       }
     }
-    if (buffer) {
-      this.convolver.buffer = buffer;
-    }
+    return buffer ?? null;
   }
 
   private computeTargetDry(): number {
@@ -270,20 +364,24 @@ export class StereoConvolutionReverb {
     const targetDry = this.computeTargetDry();
     const targetWet = this.computeTargetWet();
     const now = this.ctx.currentTime;
+    const activeWet = this.getActiveWetGain();
+    const inactiveWet = this.getInactiveWetGain();
 
     if (immediate) {
       this.dryGain.gain.setValueAtTime(targetDry, now);
-      this.wetGain.gain.setValueAtTime(targetWet, now);
+      activeWet.gain.setValueAtTime(targetWet, now);
+      inactiveWet.gain.setValueAtTime(0, now);
       return;
     }
 
     this.dryGain.gain.cancelScheduledValues(now);
-    this.dryGain.gain.setValueAtTime(this.dryGain.gain.value, now);
-    this.dryGain.gain.linearRampToValueAtTime(targetDry, now + 0.045);
+    this.dryGain.gain.setTargetAtTime(targetDry, now, 0.015);
 
-    this.wetGain.gain.cancelScheduledValues(now);
-    this.wetGain.gain.setValueAtTime(this.wetGain.gain.value, now);
-    this.wetGain.gain.linearRampToValueAtTime(targetWet, now + 0.045);
+    activeWet.gain.cancelScheduledValues(now);
+    activeWet.gain.setTargetAtTime(targetWet, now, 0.015);
+
+    inactiveWet.gain.cancelScheduledValues(now);
+    inactiveWet.gain.setTargetAtTime(0, now, 0.015);
   }
 
   dispose(): void {
@@ -291,10 +389,12 @@ export class StereoConvolutionReverb {
     try {
       this.input.disconnect();
       this.dryGain.disconnect();
-      this.convolver.disconnect();
+      this.convolverA.disconnect();
+      this.convolverB.disconnect();
+      this.wetGainA.disconnect();
+      this.wetGainB.disconnect();
       this.wetHighpass.disconnect();
       this.wetLowpass.disconnect();
-      this.wetGain.disconnect();
       this.output.disconnect();
     } catch {
       // ignore disconnect errors

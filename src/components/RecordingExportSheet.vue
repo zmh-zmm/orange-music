@@ -404,6 +404,12 @@ onBeforeUnmount(() => {
               <p class="text-xs lg:text-[13.5px] text-[var(--text-body)] leading-relaxed mt-0.5">
                 {{ msg.recordings.exportVideoDesc }}
               </p>
+              <p
+                v-if="videoSupport.supported"
+                class="text-[11px] lg:text-[12px] text-[var(--text-muted)] leading-snug mt-1"
+              >
+                {{ msg.recordings.exportVideoForegroundHint }}
+              </p>
             </div>
           </div>
 

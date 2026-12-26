@@ -1,4 +1,4 @@
-# Orange Music (`v1.0.9`)
+# Orange Music (`v1.0.10`)
 
 > **纯前端零后端智能钢琴练琴与多音色工作室（PWA）**  
 > **Pure-Frontend Zero-Backend Smart Piano Practice & Acoustic Studio (PWA)**

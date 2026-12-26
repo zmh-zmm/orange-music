@@ -409,9 +409,11 @@ describe('v0.3 音乐厅级真钢音质与物理建模单测', () => {
       }
       if (pack.pedals) {
         expect(manifestInst.pedals?.down).toBe(pack.pedals.down);
-        expect(manifestInst.pedals?.up).toBe(pack.pedals.up);
         sampleBytes += assertMp3Valid(path.join(id, pack.pedals.down));
-        sampleBytes += assertMp3Valid(path.join(id, pack.pedals.up));
+        if (pack.pedals.up) {
+          expect(manifestInst.pedals?.up).toBe(pack.pedals.up);
+          sampleBytes += assertMp3Valid(path.join(id, pack.pedals.up));
+        }
       }
       if (pack.notes && !pack.velocityLayers) {
         for (const [midiKey, f] of Object.entries(pack.notes)) {

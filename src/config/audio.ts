@@ -58,6 +58,7 @@ export interface InstrumentPresetConfig {
   leftInstrument: InstrumentId;
   reverbPreset: ReverbPresetId;
   reverbWet: number;
+  toneProfile?: PianoToneProfile;
 }
 
 export const AUDIO_CONFIG = {
@@ -125,7 +126,6 @@ export const LOCAL_SAMPLE_PACKS: Record<InstrumentId, LocalSamplePackSpec> = {
     ],
     pedals: {
       down: 'pedals/down.mp3',
-      up: 'pedals/up.mp3',
     },
   },
   electric_piano: {

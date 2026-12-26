@@ -583,6 +583,7 @@ onBeforeUnmount(() => {
                 : { width: `${whiteKeyPx}px`, flex: '1 0 auto' }
             "
             :title="wk.label"
+            :aria-label="wk.label"
             @pointerdown="handlePointerDown(wk.midi, $event)"
             @pointerup="handlePointerUp(wk.midi, $event)"
             @pointerleave="handlePointerUp(wk.midi, $event)"
@@ -620,6 +621,7 @@ onBeforeUnmount(() => {
               width: getBlackWidthCss(),
             }"
             :title="bk.label"
+            :aria-label="bk.label"
             @pointerdown="handlePointerDown(bk.midi, $event)"
             @pointerup="handlePointerUp(bk.midi, $event)"
             @pointerleave="handlePointerUp(bk.midi, $event)"

@@ -24,7 +24,7 @@ export interface LocalSamplePackSpec {
   velocityLayers?: VelocityLayerSpec[];
   pedals?: {
     down: string;
-    up: string;
+    up?: string;
   };
   slots?: Array<{ name: string; file: string }>;
   supportsSustain: boolean;
@@ -39,6 +39,7 @@ export interface LocalNoteHandle {
   stop: (immediate?: boolean) => void;
   softFadeOut?: (durationSec?: number) => void;
   setSustained?: (sustained: boolean) => void;
+  setGainScale?: (gainScale: number) => void;
 }
 
 interface LayeredBufferEntry {
@@ -289,10 +290,10 @@ export class LocalMultiSampler {
 
     this.layeredBuffers.set(primaryLayer.id, primaryEntry);
 
-    // 若只有一层，直接标记增强层完全就绪
+    // 若只有一层且无踏板增强，直接结束后台进度，但仅当 3 力度层齐全时才置 hdLayersReady = true
     const hasPedals = Boolean(this.spec.pedals?.down || this.spec.pedals?.up);
     if (remainingLayers.length === 0 && !hasPedals) {
-      this.updateHdSnapshot(true, 100);
+      this.updateHdSnapshot(this.layeredBuffers.size >= 3, 100);
       return true;
     }
 
@@ -346,8 +347,7 @@ export class LocalMultiSampler {
     }
 
     if (!this.disposed) {
-      const targetLayerCount = this.spec.velocityLayers?.length ?? 1;
-      this.updateHdSnapshot(this.layeredBuffers.size >= targetLayerCount, 100);
+      this.updateHdSnapshot(this.layeredBuffers.size >= 3, 100);
     }
   }
 
@@ -616,6 +616,26 @@ export class LocalMultiSampler {
           if (sustained) {
             record.held = false;
             record.sustained = true;
+          }
+        },
+        setGainScale: (nextGainScale: number) => {
+          if (stopped) return;
+          const { gain: nextGain } = computeVelocityGainAndCutoff(
+            opts.velocity,
+            nextGainScale,
+            hasMultiVelocity
+          );
+          const t = this.ctx.currentTime;
+          for (let i = 0; i < subNodes.length; i++) {
+            const node = subNodes[i];
+            const part = triggerParts[i];
+            if (!node || !part) continue;
+            try {
+              const targetPartGain = Math.max(0.005, nextGain * part.weight);
+              node.voiceGain.gain.setTargetAtTime(targetPartGain, t, 0.015);
+            } catch {
+              // ignore stopped node
+            }
           }
         },
       },

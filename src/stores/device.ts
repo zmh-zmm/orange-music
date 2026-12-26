@@ -23,6 +23,7 @@ import type {
   HandPart,
 } from '../engine/types';
 import { useUiStore } from './ui';
+import { useLibraryStore } from './library';
 
 /**
  * 纯 TS 硬件、真实采样音频与节拍器引擎单例（脱离 Vue 深层响应式代理）
@@ -161,6 +162,11 @@ export const useDeviceStore = defineStore('device', () => {
         onControlChange: (cc) => engineRuntime.inputBus.emitControlChange(cc),
         onOctaveShiftChange: (shift) => {
           keyboardOctaveShift.value = shift;
+          try {
+            void useLibraryStore().updateSettings({ keyboardOctaveShift: shift });
+          } catch {
+            // ignore outside pinia context
+          }
         },
       },
       initialOctaveShift
@@ -353,7 +359,13 @@ export const useDeviceStore = defineStore('device', () => {
   function setOctaveShift(shift: number): void {
     initDrivers();
     engineRuntime.keyboardDriver?.setOctaveShift(shift);
-    keyboardOctaveShift.value = engineRuntime.keyboardDriver?.getOctaveShift() ?? 0;
+    const clamped = engineRuntime.keyboardDriver?.getOctaveShift() ?? 0;
+    keyboardOctaveShift.value = clamped;
+    try {
+      void useLibraryStore().updateSettings({ keyboardOctaveShift: clamped });
+    } catch {
+      // ignore outside pinia context
+    }
   }
 
   function triggerVirtualKey(midi: number, isDown: boolean): void {

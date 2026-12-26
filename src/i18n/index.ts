@@ -102,7 +102,7 @@ export function useMessages(): LocaleMessages {
 }
 
 /**
- * 统一格式化全局「当前琴房配置」文本（主音色 + 可选 Layer 副音色 + 空间混响与 Wet%）
+ * 统一格式化全局「当前琴房配置」文本（主音色 + 可选 Layer 副音色 / Split 左手音色 + 空间混响与 Wet%）
  * 供抽屉、乐器台、练琴台顶栏及参数抽屉 100% 同步展示。
  */
 export function formatActiveStudioSummary(
@@ -116,9 +116,12 @@ export function formatActiveStudioSummary(
     routing.layerEnabled &&
     routing.layerMix > 0.01 &&
     routing.layerInstrument !== routing.primaryInstrument;
-  const voicePart = hasLayer
+  const rightVoice = hasLayer
     ? `${primary} + ${messages.instrument.timbreNames[routing.layerInstrument]}`
     : primary;
+  const voicePart = routing.splitEnabled
+    ? `${messages.instrument.splitShortLeft}: ${messages.instrument.timbreNames[routing.leftInstrument]} | ${messages.instrument.splitShortRight}: ${rightVoice}`
+    : rightVoice;
   const spacePart = messages.instrument.reverbPresets[reverbPreset];
   const wetPct = Math.round(reverbWet * 100);
   return `${voicePart} · ${spacePart} ${wetPct}%`;

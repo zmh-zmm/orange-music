@@ -34,6 +34,7 @@ import {
   type StoredCustomScore,
 } from '../storage/repository';
 import { useUiStore } from './ui';
+import { useInstrumentStore } from './instrument';
 import { useMessages } from '../i18n';
 
 export interface UnifiedScoreItem {
@@ -691,6 +692,11 @@ export const useLibraryStore = defineStore('library', () => {
     } catch {
       // ignore storage errors
     }
+    try {
+      useInstrumentStore().resetToDefaults();
+    } catch {
+      // ignore outside pinia context
+    }
   }
 
   async function exportBackup(): Promise<OrangeMusicExportBundle> {
@@ -726,6 +732,11 @@ export const useLibraryStore = defineStore('library', () => {
     }
     parsedCache.clear();
     await refreshAll();
+    try {
+      await useInstrumentStore().reloadFromStorage();
+    } catch {
+      // ignore outside pinia context
+    }
   }
 
   return {

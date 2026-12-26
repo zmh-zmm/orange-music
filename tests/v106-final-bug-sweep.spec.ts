@@ -353,11 +353,11 @@ describe('v1.0.6 Final Bug Sweep & Pre-Release Polish', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.0.9');
-    expect(APP_CONFIG.version).toBe('v1.0.9');
-    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.0.9');
-    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.0.9');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.0.9');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.0.9');
+    expect(pkg.version).toBe('1.0.10');
+    expect(APP_CONFIG.version).toBe('v1.0.10');
+    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.0.10');
+    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.0.10');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.0.10');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.0.10');
   });
 });

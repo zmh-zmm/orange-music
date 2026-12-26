@@ -444,6 +444,9 @@ export interface LocaleMessages {
     presetsTitle: string;
     savePresetBtn: string;
     savePresetPickHint: string;
+    resetPresetsBtn: string;
+    presetsResetToast: string;
+    presetSplitSuffix: string;
     presetSavedToast: string;
     presetAppliedToast: string;
     timbreGridTitle: string;
@@ -466,6 +469,7 @@ export interface LocaleMessages {
     reverbTitle: string;
     reverbWetLabel: string;
     toneProfileTitle: string;
+    toneProfileBusHint: string;
     toneProfiles: {
       warm: string;
       balanced: string;
@@ -509,6 +513,10 @@ export interface LocaleMessages {
     splitLegendLeft: string;
     splitLegendRight: string;
     splitAtPrefix: string;
+    splitShortLeft: string;
+    splitShortRight: string;
+    splitC3Hint: string;
+    allTracksMutedHint: string;
   };
   recordings: {
     pageTitle: string;
@@ -550,6 +558,7 @@ export interface LocaleMessages {
     exportWavSuccess: string;
     exportVideoTitle: string;
     exportVideoDesc: string;
+    exportVideoForegroundHint: string;
     exportVideoBtn: string;
     exportVideoPhaseAudio: string;
     exportVideoPhaseRecording: string;

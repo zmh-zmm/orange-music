@@ -123,6 +123,12 @@ export function normalizeInstrumentPresets(
               typeof rec.reverbWet === 'number' && Number.isFinite(rec.reverbWet)
                 ? Math.max(0, Math.min(0.8, rec.reverbWet))
                 : defaults.reverbWet,
+            toneProfile:
+              rec.toneProfile === 'warm' ||
+              rec.toneProfile === 'balanced' ||
+              rec.toneProfile === 'bright'
+                ? rec.toneProfile
+                : defaults.toneProfile,
           });
         }
       }

@@ -166,9 +166,18 @@ export class InstrumentAudioEngine {
 
   private activeSamplerHandles = new Map<
     string,
-    Array<{ handle: LocalNoteHandle; instrument: InstrumentId; sustained: boolean; channelId: string }>
+    Array<{
+      handle: LocalNoteHandle;
+      instrument: InstrumentId;
+      role: ResolvedKeyVoice['role'];
+      strikeId: number;
+      sustained: boolean;
+      channelId: string;
+    }>
   >();
 
+  private nextStrikeId = 1;
+  private previewTimers = new Set<number>();
   private pinnedPlaybackInstruments = new Set<InstrumentId>();
 
   private muted = false;
@@ -545,7 +554,22 @@ export class InstrumentAudioEngine {
   }
 
   setRouting(next: InstrumentRoutingConfig): void {
+    const prevLayerMix = this.routing.layerMix;
     this.routing = { ...next };
+    if (Math.abs(next.layerMix - prevLayerMix) > 0.001) {
+      const safeMix = Math.max(0, Math.min(1, next.layerMix));
+      for (const list of this.activeSamplerHandles.values()) {
+        for (const item of list) {
+          if (item.role === 'layer' && item.channelId === 'live') {
+            const nextScaledGain = Math.max(
+              0.02,
+              Math.min(1.15, safeMix * getInstrumentGainScale(item.instrument))
+            );
+            item.handle.setGainScale?.(nextScaledGain);
+          }
+        }
+      }
+    }
     if (this.ctx) {
       void this.ensureInstrumentLoaded(this.routing.primaryInstrument);
       if (this.routing.layerEnabled) {
@@ -666,32 +690,47 @@ export class InstrumentAudioEngine {
       : `${channelId}:${midi}`;
     const channelSustainDown = this.sustainByChannel.get(channelId) ?? false;
 
-    // 同音复击柔化处理：踩踏板允许同一音高最多保留 2 个叠加声部自然交融；未踩踏板则 42ms 指数平滑淡出旧声部
+    // 同音复击柔化处理：踩踏板允许同一音高最多保留 2 次击键（按 strikeId 整组裁剪，避免只杀主音色留下副弦乐）
     const existing = this.activeSamplerHandles.get(groupKey);
     const retainedHandles: Array<{
       handle: LocalNoteHandle;
       instrument: InstrumentId;
+      role: ResolvedKeyVoice['role'];
+      strikeId: number;
       sustained: boolean;
       channelId: string;
     }> = [];
 
     if (existing && existing.length > 0) {
       if (channelSustainDown) {
-        while (existing.length > 1) {
-          const oldest = existing.shift();
-          if (oldest) {
+        const distinctStrikeIds: number[] = [];
+        for (const item of existing) {
+          if (!distinctStrikeIds.includes(item.strikeId)) {
+            distinctStrikeIds.push(item.strikeId);
+          }
+        }
+        const evictIds = new Set<number>();
+        while (distinctStrikeIds.length > 1) {
+          const oldestStrike = distinctStrikeIds.shift();
+          if (oldestStrike !== undefined) {
+            evictIds.add(oldestStrike);
+          }
+        }
+        for (const item of existing) {
+          if (evictIds.has(item.strikeId)) {
             try {
-              if (oldest.handle.softFadeOut) {
-                oldest.handle.softFadeOut(0.045);
+              if (item.handle.softFadeOut) {
+                item.handle.softFadeOut(0.045);
               } else {
-                oldest.handle.stop(true);
+                item.handle.stop(true);
               }
             } catch {
               // ignore
             }
+          } else {
+            retainedHandles.push(item);
           }
         }
-        retainedHandles.push(...existing);
       } else {
         for (const item of existing) {
           try {
@@ -708,6 +747,7 @@ export class InstrumentAudioEngine {
       this.activeSamplerHandles.delete(groupKey);
     }
 
+    const strikeId = this.nextStrikeId++;
     const newHandles = [...retainedHandles];
 
     for (const voice of voices) {
@@ -732,6 +772,8 @@ export class InstrumentAudioEngine {
             newHandles.push({
               handle,
               instrument: voice.instrument,
+              role: voice.role,
+              strikeId,
               sustained: false,
               channelId,
             });
@@ -803,8 +845,28 @@ export class InstrumentAudioEngine {
     }
   }
 
+  cancelActivePreview(): void {
+    if (typeof window !== 'undefined') {
+      for (const tid of this.previewTimers) {
+        window.clearTimeout(tid);
+      }
+    }
+    this.previewTimers.clear();
+    this.stopChannel('preview', true);
+  }
+
+  private schedulePreviewTimer(fn: () => void, delayMs: number): void {
+    if (typeof window === 'undefined') return;
+    const tid = window.setTimeout(() => {
+      this.previewTimers.delete(tid);
+      fn();
+    }, delayMs);
+    this.previewTimers.add(tid);
+  }
+
   previewInstrumentChord(instrumentId: InstrumentId): void {
     if (this.muted || typeof window === 'undefined') return;
+    this.cancelActivePreview();
     this.touchSamplerAccess(instrumentId);
     this.unlockSync();
     const notes =
@@ -814,19 +876,81 @@ export class InstrumentAudioEngine {
       const triggerNote = () => {
         if (this.muted) return;
         this.noteOn(midi, 76, instrumentId, 0.85, 'preview');
-        window.setTimeout(() => {
+        this.schedulePreviewTimer(() => {
           this.noteOff(midi, instrumentId, 'preview');
         }, releaseMs);
       };
       if (idx === 0) {
         triggerNote();
       } else {
-        window.setTimeout(triggerNote, idx * 75);
+        this.schedulePreviewTimer(triggerNote, idx * 75);
       }
     });
   }
 
+  /**
+   * 按当前完整路由（Primary + Layer + Split）试听，先取消前序试听且释放不受外部延音踏板锁死
+   */
+  previewActiveRouting(): void {
+    if (this.muted || typeof window === 'undefined') return;
+    this.cancelActivePreview();
+    this.unlockSync();
+
+    const effective = this.forceGrandPianoOnly ? DEFAULT_ROUTING_CONFIG : this.routing;
+    this.touchSamplerAccess(effective.primaryInstrument);
+    if (effective.layerEnabled) {
+      this.touchSamplerAccess(effective.layerInstrument);
+    }
+    if (effective.splitEnabled) {
+      this.touchSamplerAccess(effective.leftInstrument);
+    }
+
+    let sequence: Array<{ midi: number; delayMs: number; releaseMs: number; velocity: number }>;
+    if (effective.splitEnabled) {
+      const splitPt = effective.splitPointMidi;
+      const bassLow = Math.max(36, splitPt - 12);
+      const bassFifth = Math.max(40, splitPt - 5);
+      sequence = [
+        { midi: bassLow, delayMs: 0, releaseMs: 720, velocity: 78 },
+        { midi: bassFifth, delayMs: 70, releaseMs: 650, velocity: 72 },
+        { midi: splitPt, delayMs: 145, releaseMs: 650, velocity: 78 },
+        { midi: splitPt + 4, delayMs: 220, releaseMs: 650, velocity: 76 },
+        { midi: splitPt + 7, delayMs: 295, releaseMs: 650, velocity: 80 },
+      ];
+    } else if (effective.primaryInstrument === 'percussion') {
+      sequence = PERCUSSION_PREVIEW_NOTES.map((midi, idx) => ({
+        midi,
+        delayMs: idx * 75,
+        releaseMs: 220,
+        velocity: 80,
+      }));
+    } else {
+      sequence = [60, 64, 67, 71].map((midi, idx) => ({
+        midi,
+        delayMs: idx * 75,
+        releaseMs: 650,
+        velocity: 76,
+      }));
+    }
+
+    for (const item of sequence) {
+      const triggerNote = () => {
+        if (this.muted) return;
+        this.noteOn(item.midi, item.velocity, undefined, 0.85, 'preview');
+        this.schedulePreviewTimer(() => {
+          this.noteOff(item.midi, undefined, 'preview');
+        }, item.releaseMs);
+      };
+      if (item.delayMs === 0) {
+        triggerNote();
+      } else {
+        this.schedulePreviewTimer(triggerNote, item.delayMs);
+      }
+    }
+  }
+
   stopAll(immediate = false): void {
+    this.cancelActivePreview();
     for (const list of this.activeSamplerHandles.values()) {
       for (const item of list) {
         try {

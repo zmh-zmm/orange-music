@@ -44,6 +44,13 @@ interface StoredStudioPatch {
   toneProfile?: PianoToneProfile;
 }
 
+interface RecordedPatchSnapshot {
+  routing: InstrumentRoutingConfig;
+  reverbPreset: ReverbPresetId;
+  reverbWet: number;
+  toneProfile: PianoToneProfile;
+}
+
 function normalizeToneProfile(val: unknown): PianoToneProfile {
   return val === 'warm' || val === 'bright' ? val : 'balanced';
 }
@@ -74,6 +81,7 @@ export const useInstrumentStore = defineStore('instrument', () => {
   const initialized = ref(false);
   const routing = ref<InstrumentRoutingConfig>({ ...DEFAULT_ROUTING_CONFIG });
   const reverbPreset = ref<ReverbPresetId>('studio');
+  const lastSpatialReverbPreset = ref<ReverbPresetId>('studio');
   const reverbWet = ref<number>(0.22);
   const toneProfile = ref<PianoToneProfile>('balanced');
 
@@ -102,6 +110,7 @@ export const useInstrumentStore = defineStore('instrument', () => {
   let busCcUnsub: (() => void) | null = null;
   let tickerId: number | null = null;
   let playStartEpoch = 0;
+  let recordedPatchSnapshot: RecordedPatchSnapshot | null = null;
 
   function syncTracksFromRecorder(): void {
     track1.value = recorder.getTrack(1);
@@ -208,15 +217,20 @@ export const useInstrumentStore = defineStore('instrument', () => {
   }
 
   let storedLoaded = false;
+  let hadStoredPatchOnBoot = false;
 
   async function init(): Promise<void> {
     ensureListeners();
     if (!storedLoaded) {
       storedLoaded = true;
       const storedPatch = readStoredPatch();
+      hadStoredPatchOnBoot = Boolean(storedPatch);
       if (storedPatch) {
         routing.value = storedPatch.routing;
         reverbPreset.value = storedPatch.reverbPreset;
+        if (storedPatch.reverbPreset !== 'dry') {
+          lastSpatialReverbPreset.value = storedPatch.reverbPreset;
+        }
         reverbWet.value = storedPatch.reverbWet;
         toneProfile.value = normalizeToneProfile(storedPatch.toneProfile);
         activePresetId.value = storedPatch.activePresetId;
@@ -226,21 +240,96 @@ export const useInstrumentStore = defineStore('instrument', () => {
 
     if (initialized.value) return;
     initialized.value = true;
-    const hadStoredPatch = Boolean(readStoredPatch());
     try {
       const saved = await practiceRepository.getInstrumentPresets();
       presets.value = saved;
-      if (!hadStoredPatch) {
+      if (!hadStoredPatchOnBoot) {
         const m1 = saved.find((p) => p.id === 'M1');
         if (m1) {
-          loadPresetConfig(m1, false);
           activePresetId.value = 'M1';
+          loadPresetConfig(m1, false);
         }
       }
     } catch {
       // ignore IndexedDB unavailable during isolated tests
     }
     applyRoutingAndReverbToEngine();
+  }
+
+  function resetToDefaults(): void {
+    if (recordingTrackId.value !== null) {
+      stopTrackRecord();
+    }
+    if (isPlayingBack.value) {
+      stopCombinedPlayback();
+    }
+    recorder.clearTrack(1);
+    recorder.clearTrack(2);
+    recordedPatchSnapshot = null;
+    syncTracksFromRecorder();
+    activePlaybackMidis.value = new Set();
+
+    routing.value = { ...DEFAULT_ROUTING_CONFIG };
+    reverbPreset.value = 'studio';
+    lastSpatialReverbPreset.value = 'studio';
+    reverbWet.value = 0.22;
+    toneProfile.value = 'balanced';
+    presets.value = DEFAULT_MEMORY_PRESETS.map((p) => ({ ...p }));
+    activePresetId.value = 'M1';
+    initialized.value = false;
+    storedLoaded = false;
+    hadStoredPatchOnBoot = false;
+
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(ACTIVE_PATCH_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    }
+
+    engineRuntime.instrument.setForceGrandPianoOnly(false);
+    engineRuntime.instrument.setRouting(routing.value);
+    engineRuntime.instrument.setReverbPreset(reverbPreset.value);
+    engineRuntime.instrument.setReverbWet(reverbWet.value);
+    engineRuntime.instrument.setToneProfile(toneProfile.value);
+  }
+
+  async function reloadFromStorage(): Promise<void> {
+    if (recordingTrackId.value !== null) {
+      stopTrackRecord();
+    }
+    if (isPlayingBack.value) {
+      stopCombinedPlayback();
+    }
+    try {
+      const saved = await practiceRepository.getInstrumentPresets();
+      presets.value = saved;
+      const targetId = activePresetId.value ?? 'M1';
+      const found = saved.find((p) => p.id === targetId) ?? saved[0];
+      if (found) {
+        activePresetId.value = found.id;
+        loadPresetConfig(found, false);
+      }
+    } catch {
+      // ignore IndexedDB unavailable
+    }
+  }
+
+  async function resetPresetsToDefault(): Promise<void> {
+    const defaults = DEFAULT_MEMORY_PRESETS.map((p) => ({ ...p }));
+    presets.value = defaults;
+    try {
+      await practiceRepository.saveInstrumentPresets(defaults);
+    } catch {
+      // ignore storage quota errors
+    }
+    const targetId = activePresetId.value ?? 'M1';
+    const found = defaults.find((p) => p.id === targetId) ?? defaults[0];
+    if (found) {
+      activePresetId.value = found.id;
+      loadPresetConfig(found, false);
+    }
   }
 
   function enterInstrumentConsole(): void {
@@ -275,11 +364,15 @@ export const useInstrumentStore = defineStore('instrument', () => {
       leftInstrument: cfg.leftInstrument,
     };
     reverbPreset.value = cfg.reverbPreset;
+    if (cfg.reverbPreset !== 'dry') {
+      lastSpatialReverbPreset.value = cfg.reverbPreset;
+    }
     reverbWet.value = cfg.reverbWet;
+    toneProfile.value = normalizeToneProfile(cfg.toneProfile);
     applyRoutingAndReverbToEngine();
     if (preview && !engineRuntime.instrument.isMuted()) {
       engineRuntime.instrument.unlockSync();
-      engineRuntime.instrument.previewInstrumentChord(cfg.primaryInstrument);
+      engineRuntime.instrument.previewActiveRouting();
     }
   }
 
@@ -306,11 +399,13 @@ export const useInstrumentStore = defineStore('instrument', () => {
       leftInstrument: routing.value.leftInstrument,
       reverbPreset: reverbPreset.value,
       reverbWet: reverbWet.value,
+      toneProfile: toneProfile.value,
     };
     const nextList = [...presets.value];
     nextList[currentIdx] = updated;
     presets.value = nextList;
     activePresetId.value = id;
+    persistActivePatch();
     try {
       await practiceRepository.saveInstrumentPresets(nextList);
     } catch {
@@ -321,7 +416,15 @@ export const useInstrumentStore = defineStore('instrument', () => {
   function selectPrimaryInstrument(id: InstrumentId, playPreview = true): void {
     engineRuntime.instrument.unlockSync();
     activePresetId.value = null;
-    routing.value = { ...routing.value, primaryInstrument: id };
+    let nextLayerInstrument = routing.value.layerInstrument;
+    if (routing.value.layerEnabled && nextLayerInstrument === id) {
+      nextLayerInstrument = id === 'strings' ? 'electric_piano' : 'strings';
+    }
+    routing.value = {
+      ...routing.value,
+      primaryInstrument: id,
+      layerInstrument: nextLayerInstrument,
+    };
     applyRoutingAndReverbToEngine();
     if (playPreview && !engineRuntime.instrument.isMuted()) {
       engineRuntime.instrument.previewInstrumentChord(id);
@@ -378,6 +481,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
   function setReverbPreset(id: ReverbPresetId): void {
     activePresetId.value = null;
     reverbPreset.value = id;
+    if (id !== 'dry') {
+      lastSpatialReverbPreset.value = id;
+    }
     const spec = REVERB_PRESETS.find((r) => r.id === id);
     if (spec) {
       reverbWet.value = spec.defaultWet;
@@ -387,12 +493,18 @@ export const useInstrumentStore = defineStore('instrument', () => {
 
   function setReverbWet(wet: number): void {
     activePresetId.value = null;
-    reverbWet.value = Math.max(0, Math.min(0.8, wet));
+    const safeWet = Math.max(0, Math.min(0.8, wet));
+    if (reverbPreset.value === 'dry' && safeWet > 0) {
+      reverbPreset.value = lastSpatialReverbPreset.value;
+      engineRuntime.instrument.setReverbPreset(reverbPreset.value);
+    }
+    reverbWet.value = safeWet;
     engineRuntime.instrument.setReverbWet(reverbWet.value);
     persistActivePatch();
   }
 
   function setToneProfile(profile: PianoToneProfile): void {
+    activePresetId.value = null;
     toneProfile.value = normalizeToneProfile(profile);
     engineRuntime.instrument.setToneProfile(toneProfile.value);
     persistActivePatch();
@@ -405,6 +517,14 @@ export const useInstrumentStore = defineStore('instrument', () => {
     isPlayingBack.value = false;
     stopTicker();
     activePlaybackMidis.value = new Set();
+
+    // 冻结本次录制时的声学快照，防止保存前临时切换音色/干声污染归档元数据
+    recordedPatchSnapshot = {
+      routing: { ...routing.value },
+      reverbPreset: reverbPreset.value,
+      reverbWet: reverbWet.value,
+      toneProfile: toneProfile.value,
+    };
 
     // T2 叠录前预加载 T1 涉及的全部真采样乐器，防止 LRU 降级为合成器
     if (id === 2 && !track1.value.muted && track1.value.events.length > 0) {
@@ -457,6 +577,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
     }
     recorder.clearTrack(id);
     syncTracksFromRecorder();
+    if (track1.value.noteCount === 0 && track2.value.noteCount === 0) {
+      recordedPatchSnapshot = null;
+    }
   }
 
   async function startCombinedPlayback(): Promise<void> {
@@ -518,14 +641,22 @@ export const useInstrumentStore = defineStore('instrument', () => {
     }
     if (!recorder.hasAnyAudio()) return false;
 
+    const snap = recordedPatchSnapshot;
     const session = recorder.exportMergedArchive(
       title,
-      {
-        ...routing.value,
-        reverbPreset: reverbPreset.value,
-        reverbWet: reverbWet.value,
-        toneProfile: toneProfile.value,
-      },
+      snap
+        ? {
+            ...snap.routing,
+            reverbPreset: snap.reverbPreset,
+            reverbWet: snap.reverbWet,
+            toneProfile: snap.toneProfile,
+          }
+        : {
+            ...routing.value,
+            reverbPreset: reverbPreset.value,
+            reverbWet: reverbWet.value,
+            toneProfile: toneProfile.value,
+          },
       resolveSourceMidi()
     );
     await libraryStore.saveRecordingOnly(session);
@@ -535,6 +666,7 @@ export const useInstrumentStore = defineStore('instrument', () => {
   return {
     routing,
     reverbPreset,
+    lastSpatialReverbPreset,
     reverbWet,
     toneProfile,
     presets,
@@ -552,6 +684,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
     playbackDurationMs,
     activePlaybackMidis,
     init,
+    resetToDefaults,
+    reloadFromStorage,
+    resetPresetsToDefault,
     enterInstrumentConsole,
     leaveInstrumentConsole,
     applyPreset,

@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import JSZip from 'jszip';
 import { APP_CONFIG } from '../src/config/app';
 import {
+  DEFAULT_ROUTING_CONFIG,
   InstrumentAudioEngine,
   MAX_RESIDENT_SAMPLERS,
 } from '../src/engine/audio/instrument-engine';
@@ -550,7 +551,7 @@ describe('v0.9.0 Batch 1: Core Engine, Performance, Offline & Compliance', () =>
 
     const engine = new InstrumentAudioEngine();
     // 先把主音色设为 percussion 再解锁音频，确认 percussion 0 网络请求直接 ready 并触发 Web Audio 鼓组合成
-    engine.setRouting({ primaryInstrument: 'percussion' }, false);
+    engine.setRouting({ ...DEFAULT_ROUTING_CONFIG, primaryInstrument: 'percussion' });
     engine.unlockSync();
     await new Promise((r) => setTimeout(r, 20));
     expect(fetchedUrls).toHaveLength(0);
@@ -560,11 +561,11 @@ describe('v0.9.0 Batch 1: Core Engine, Performance, Offline & Compliance', () =>
     }
 
     // 连续切换加载 3 套有音高真采样乐器，驻留采样器数不超过 2
-    engine.setRouting({ primaryInstrument: 'electric_piano' }, true);
+    engine.setRouting({ ...DEFAULT_ROUTING_CONFIG, primaryInstrument: 'electric_piano' });
     await new Promise((r) => setTimeout(r, 30));
-    engine.setRouting({ primaryInstrument: 'strings' }, true);
+    engine.setRouting({ ...DEFAULT_ROUTING_CONFIG, primaryInstrument: 'strings' });
     await new Promise((r) => setTimeout(r, 30));
-    engine.setRouting({ primaryInstrument: 'organ' }, true);
+    engine.setRouting({ ...DEFAULT_ROUTING_CONFIG, primaryInstrument: 'organ' });
     await new Promise((r) => setTimeout(r, 40));
 
     expect(engine.getResidentSamplerIds().length).toBeLessThanOrEqual(MAX_RESIDENT_SAMPLERS);
@@ -592,16 +593,16 @@ describe('v0.9.0 Batch 1: Core Engine, Performance, Offline & Compliance', () =>
     expect(viteSrc).toContain('orange-music-latin-fonts-v1');
     expect(viteSrc).toContain('orange-music-cjk-fonts-v1');
 
-    // 2. 合规文件与版本同步 (1.0.9 / v1.0.9)
+    // 2. 合规文件与版本同步 (1.0.10 / v1.0.10)
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
       private?: boolean;
       license?: string;
     };
     expect(pkg.private).toBeUndefined();
-    expect(pkg.version).toBe('1.0.9');
+    expect(pkg.version).toBe('1.0.10');
     expect(pkg.license).toBe('AGPL-3.0-or-later');
-    expect(APP_CONFIG.version).toBe('v1.0.9');
+    expect(APP_CONFIG.version).toBe('v1.0.10');
 
     expect(existsSync(resolve(ROOT, 'public/LICENSE.txt'))).toBe(true);
     expect(existsSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'))).toBe(true);
