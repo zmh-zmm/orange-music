@@ -1,0 +1,514 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import {
+  Disc3,
+  Music,
+  AudioWaveform,
+  BookOpen,
+  ArrowLeft,
+  Bluetooth,
+  Keyboard,
+  Radio,
+  Usb,
+  Settings,
+  Sun,
+  Moon,
+  Languages,
+} from 'lucide-vue-next';
+import { APP_CONFIG } from '../../config/app';
+import { useLocale, useMessages } from '../../i18n';
+import { PRIMARY_NAV_ROUTES, resolveActiveNavIndex } from '../../router/routes';
+import { useDeviceStore } from '../../stores/device';
+import { useThemeStore } from '../../stores/theme';
+import { useUiStore } from '../../stores/ui';
+import AppToast from '../ui/AppToast.vue';
+import BrandMark from '../ui/BrandMark.vue';
+import SideMenuDrawer from './SideMenuDrawer.vue';
+
+const route = useRoute();
+const router = useRouter();
+const msg = useMessages();
+const { locale, setLocale } = useLocale();
+const deviceStore = useDeviceStore();
+const themeStore = useThemeStore();
+const uiStore = useUiStore();
+
+const mainScrollRef = ref<HTMLElement | null>(null);
+
+const NAV_ICON_MAP = {
+  library: Disc3,
+  practice: Music,
+  instrument: AudioWaveform,
+  archive: BookOpen,
+} as const;
+
+const navItems = computed(() =>
+  PRIMARY_NAV_ROUTES.map((spec) => ({
+    ...spec,
+    label:
+      spec.id === 'library'
+        ? msg.nav.tabLibrary
+        : spec.id === 'practice'
+          ? msg.nav.tabPractice
+          : spec.id === 'instrument'
+            ? msg.nav.tabInstrument
+            : msg.nav.tabArchive,
+    fullLabel:
+      spec.id === 'library'
+        ? msg.nav.library
+        : spec.id === 'practice'
+          ? msg.nav.practice
+          : spec.id === 'instrument'
+            ? msg.nav.instrument
+            : msg.nav.dashboard,
+    icon: NAV_ICON_MAP[spec.id],
+  }))
+);
+
+const activeTabIndex = computed(() =>
+  route.path.startsWith('/settings') || route.path.startsWith('/ear-training')
+    ? -1
+    : resolveActiveNavIndex(route.path)
+);
+
+const desktopActiveNavIndex = computed(() => activeTabIndex.value);
+
+const isStandExpanded = computed(
+  () =>
+    route.path === '/practice' &&
+    (uiStore.musicStandExpanded || uiStore.isCompactLandscape)
+);
+
+const isSimulatedLandscape = computed(
+  () =>
+    route.path === '/practice' &&
+    uiStore.musicStandExpanded &&
+    uiStore.isStandSimulatedLandscape
+);
+
+const isPracticeRoute = computed(() => route.path === '/practice');
+
+const isSecondaryDeepRoute = computed(
+  () =>
+    route.path.startsWith('/settings') ||
+    route.path.startsWith('/recordings') ||
+    route.path.startsWith('/ear-training')
+);
+
+const activeDeviceIcon = computed(() => {
+  if (deviceStore.activeSource === 'ble') return Bluetooth;
+  if (deviceStore.activeSource === 'usb') return Usb;
+  if (deviceStore.activeSource === 'mock-ble') return Radio;
+  return Keyboard;
+});
+
+function toggleQuickLanguage(): void {
+  const next = locale.value === 'zh-CN' ? 'en-US' : 'zh-CN';
+  setLocale(next);
+  uiStore.showToast(msg.common.langSwitchedToast, 'info', 1400);
+}
+
+function toggleQuickTheme(): void {
+  const next = themeStore.toggleTheme();
+  uiStore.showToast(
+    next === 'dark' ? msg.common.themeDarkToast : msg.common.themeLightToast,
+    'info',
+    1400
+  );
+}
+
+const shellInlineStyle = computed(() => {
+  const desktopCanvas = uiStore.isDesktopLayout && !isStandExpanded.value;
+  const base: Record<string, string> = {
+    color: 'var(--text-main)',
+    boxShadow: 'none',
+    transitionTimingFunction: 'var(--ease-spring)',
+  };
+  if (!desktopCanvas) {
+    base.backgroundColor = 'var(--bg-shell)';
+  }
+
+  if (!isStandExpanded.value) {
+    return base;
+  }
+
+  if (isSimulatedLandscape.value) {
+    // 使用 visualViewport 真实可见宽高，精确避让 iOS Safari 悬浮地址栏伸缩偏移；
+    // 顺时针旋转 90° 后，本地 left = 物理顶部灵动岛，本地 right = 物理底部横条
+    const vvWidth = uiStore.viewportWidth;
+    const vvHeight = uiStore.viewportHeight;
+    return {
+      ...base,
+      position: 'fixed',
+      top: '50%',
+      left: '50%',
+      width: `${vvHeight}px`,
+      height: `${vvWidth}px`,
+      transform: 'translate(-50%, -50%) rotate(90deg)',
+      transformOrigin: 'center center',
+      paddingLeft: 'env(safe-area-inset-top, 0px)',
+      paddingRight: 'env(safe-area-inset-bottom, 0px)',
+      paddingTop: 'env(safe-area-inset-left, 0px)',
+      paddingBottom: 'env(safe-area-inset-right, 0px)',
+    };
+  }
+
+  return {
+    ...base,
+    paddingLeft: 'env(safe-area-inset-left, 0px)',
+    paddingRight: 'env(safe-area-inset-right, 0px)',
+    paddingTop: 'env(safe-area-inset-top, 0px)',
+    paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+  };
+});
+
+function syncViewportDimensions(): void {
+  if (typeof window === 'undefined') return;
+  const vv = window.visualViewport;
+  const w = vv ? Math.round(vv.width) : window.innerWidth;
+  const h = vv ? Math.round(vv.height) : window.innerHeight;
+  uiStore.setViewportSize(w, h);
+}
+
+onMounted(() => {
+  syncViewportDimensions();
+  window.addEventListener('resize', syncViewportDimensions, { passive: true });
+  window.addEventListener('orientationchange', syncViewportDimensions, { passive: true });
+  window.visualViewport?.addEventListener('resize', syncViewportDimensions, { passive: true });
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', syncViewportDimensions);
+  window.removeEventListener('orientationchange', syncViewportDimensions);
+  window.visualViewport?.removeEventListener('resize', syncViewportDimensions);
+});
+
+function go(to: string | { path: string; query?: Record<string, string> }): void {
+  const targetPath = typeof to === 'string' ? to : to.path;
+  const hasQuery = typeof to !== 'string' && Boolean(to.query && Object.keys(to.query).length > 0);
+  if (!hasQuery && targetPath === route.path) return;
+  uiStore.setRouteTransitionMode('tab-fade');
+  void router.push(to);
+}
+
+function handleBrandLogoClick(): void {
+  if (uiStore.recordLogoTap()) {
+    return;
+  }
+  go('/');
+}
+
+watch(
+  () => route.path,
+  (newPath) => {
+    if (newPath !== '/practice' && uiStore.musicStandExpanded) {
+      uiStore.setMusicStandExpanded(false);
+    }
+    if (uiStore.routeTransitionMode !== 'page-turn' && mainScrollRef.value) {
+      mainScrollRef.value.scrollTop = 0;
+    }
+  }
+);
+
+watch(
+  () => uiStore.scrollResetSeq,
+  () => {
+    if (mainScrollRef.value) {
+      mainScrollRef.value.scrollTop = 0;
+    }
+  }
+);
+</script>
+
+<template>
+  <!-- 外层柔和声学环境渐变 -->
+  <div
+    class="min-h-[100dvh] w-full flex items-center justify-center overflow-hidden"
+    style="
+      background: linear-gradient(
+        145deg,
+        var(--bg-outer-from) 0%,
+        var(--bg-outer-via) 52%,
+        var(--bg-outer-to) 100%
+      );
+    "
+  >
+    <!-- 核心自适应外壳：手机竖屏/自然横屏/iPad 平板全幅原生铺满，>=1024px 杂志风无侧栏居中工作室 -->
+    <div
+      class="relative flex flex-col overflow-hidden"
+      :class="[
+        isStandExpanded
+          ? isSimulatedLandscape
+            ? 'rounded-none'
+            : 'w-screen h-[100dvh] rounded-none'
+          : 'w-full max-w-none h-[100dvh] rounded-none transition-all duration-300',
+        uiStore.isDesktopLayout && !isStandExpanded ? 'editorial-grid-canvas' : '',
+      ]"
+      :style="shellInlineStyle"
+    >
+      <!-- 全端统一浮层宿主：手机下贴壳全屏，桌面下覆盖整个声学工作室视口 -->
+      <div
+        id="phone-overlay-host"
+        class="pointer-events-none absolute inset-0 z-50 overflow-hidden"
+      />
+
+      <!-- 工作区容器：桌面主页 `/` 由 DesktopEditorialHome 自绘非吸顶杂志顶栏；子路由渲染 52px 极简返回顶栏 -->
+      <div class="relative flex-1 min-w-0 min-h-0 flex flex-col h-full">
+        <!-- A. >= 1024px 桌面子路由极简 64px 工作室返回栏（主页 `/` 自绘，专注全屏时隐藏让出 100% 宽度） -->
+        <header
+          v-if="!isStandExpanded && route.path !== '/'"
+          class="hidden lg:flex shrink-0 h-[64px] z-30 items-center justify-between px-7 border-b backdrop-blur-md select-none"
+          :style="{
+            backgroundColor: 'var(--bg-header)',
+            borderColor: 'var(--border-card)',
+          }"
+        >
+          <!-- 左侧 Orange Music 返回首页（仅二级深页展示 ← 返回图标；1.1s 内三连击召唤五线谱火柴人彩蛋） -->
+          <button
+            type="button"
+            data-testid="desktop-sub-logo-btn"
+            class="inline-flex items-center gap-2.5 text-[16px] font-display font-bold tracking-tight text-[var(--text-main)] hover:opacity-80 press-feedback rounded-xl px-1 py-1 focus-ring"
+            @click="handleBrandLogoClick"
+          >
+            <ArrowLeft
+              v-if="isSecondaryDeepRoute"
+              class="w-[18px] h-[18px] text-[var(--brand-ink)]"
+            />
+            <BrandMark size="sm" />
+            <span>{{ APP_CONFIG.name }}</span>
+          </button>
+
+          <!-- 中间极简 4 入口文字轻切换（与手机底栏共用 PRIMARY_NAV_ROUTES 唯一路由源） -->
+          <nav class="flex items-center gap-1" aria-label="Primary">
+            <template v-for="(item, idx) in navItems" :key="`top-${item.path}`">
+              <span v-if="idx > 0" class="text-[var(--text-muted)] opacity-35 px-1.5 select-none">·</span>
+              <button
+                type="button"
+                :data-nav-target="item.id === 'library' ? '/?tab=repertoire' : item.path"
+                class="relative px-3.5 py-2 rounded-xl font-sans text-[15px] transition-colors press-feedback focus-ring"
+                :class="desktopActiveNavIndex === idx ? 'font-semibold' : 'font-medium'"
+                :style="
+                  desktopActiveNavIndex === idx
+                    ? { color: 'var(--text-main)' }
+                    : { color: 'var(--text-muted)' }
+                "
+                @click="go(item.id === 'library' ? { path: '/', query: { tab: 'repertoire' } } : item.path)"
+              >
+                <span>{{ item.label }}</span>
+                <span
+                  v-if="desktopActiveNavIndex === idx"
+                  aria-hidden="true"
+                  class="absolute left-3.5 right-3.5 bottom-0.5 h-[2.5px] rounded-full bg-[var(--brand-line)]"
+                />
+              </button>
+            </template>
+          </nav>
+
+          <!-- 右侧硬件外设连接微胶囊 + 中/EN + 明暗切换 + 设置 -->
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="subroute-device-pill"
+              :data-active-source="deviceStore.activeSource"
+              class="h-10 px-4 rounded-full flex items-center gap-2 font-sans text-[14px] font-medium border transition-colors press-feedback focus-ring"
+              :style="
+                deviceStore.hasAnyPianoConnected
+                  ? {
+                      backgroundColor: 'var(--color-correct-bg)',
+                      borderColor: 'transparent',
+                      color: 'var(--color-correct)',
+                    }
+                  : {
+                      backgroundColor: 'var(--bg-card)',
+                      borderColor: 'var(--border-card)',
+                      color: 'var(--text-body)',
+                    }
+              "
+              @click="deviceStore.showConnectModal = true"
+            >
+              <component :is="activeDeviceIcon" class="w-4 h-4 shrink-0" />
+              <span class="max-w-[168px] truncate">{{ deviceStore.activeSourceLabel }}</span>
+              <span
+                v-if="deviceStore.hasAnyPianoConnected"
+                class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"
+              />
+            </button>
+
+            <button
+              type="button"
+              class="h-10 px-3.5 rounded-full font-sans text-[14px] font-medium border inline-flex items-center gap-1.5 press-feedback focus-ring"
+              :style="{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-card)',
+                color: 'var(--text-body)',
+              }"
+              :title="msg.nav.toggleLang"
+              @click="toggleQuickLanguage"
+            >
+              <Languages class="w-4 h-4 shrink-0" />
+              <span>{{ locale === 'zh-CN' ? '中' : 'EN' }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="w-10 h-10 rounded-full border flex items-center justify-center press-feedback focus-ring"
+              :style="{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-card)',
+                color: 'var(--text-body)',
+              }"
+              :aria-label="msg.nav.toggleTheme"
+              :title="msg.nav.toggleTheme"
+              @click="toggleQuickTheme"
+            >
+              <Sun v-if="themeStore.isDark" class="w-[18px] h-[18px]" />
+              <Moon v-else class="w-[18px] h-[18px]" />
+            </button>
+
+            <button
+              type="button"
+              class="w-10 h-10 rounded-full border flex items-center justify-center press-feedback focus-ring"
+              :style="
+                route.path.startsWith('/settings')
+                  ? {
+                      backgroundColor: 'var(--brand-soft)',
+                      borderColor: 'transparent',
+                      color: 'var(--brand-ink)',
+                    }
+                  : {
+                      backgroundColor: 'var(--bg-card)',
+                      borderColor: 'var(--border-card)',
+                      color: 'var(--text-body)',
+                    }
+              "
+              :aria-label="msg.nav.settings"
+              :title="msg.nav.settings"
+              @click="go('/settings')"
+            >
+              <Settings class="w-[18px] h-[18px]" />
+            </button>
+          </div>
+        </header>
+
+        <!-- B. < 1024px 极简顶栏 -->
+        <header
+          v-if="!isStandExpanded"
+          class="lg:hidden shrink-0 z-30 flex items-center justify-between px-3.5 border-b backdrop-blur-md select-none"
+          :style="{
+            backgroundColor: 'var(--bg-header)',
+            borderColor: 'var(--border-card)',
+            paddingTop: 'env(safe-area-inset-top, 0px)',
+            minHeight: 'calc(54px + env(safe-area-inset-top, 0px))',
+          }"
+        >
+          <button
+            type="button"
+            class="relative w-10 h-10 -ml-1 rounded-2xl flex items-center justify-center press-feedback text-[var(--text-main)] focus-ring"
+            :aria-label="msg.drawer.openMenuAria"
+            :title="msg.drawer.openMenuAria"
+            @click="uiStore.setSideDrawerOpen(true)"
+          >
+            <span class="flex flex-col items-start gap-[4.5px]">
+              <span class="w-[18px] h-[2px] rounded-full bg-current" />
+              <span class="w-[13px] h-[2px] rounded-full bg-current" />
+              <span class="w-[16px] h-[2px] rounded-full bg-current" />
+            </span>
+            <span
+              v-if="deviceStore.hasAnyPianoConnected"
+              class="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-emerald-500 ring-2 ring-[var(--bg-header)]"
+              aria-hidden="true"
+            />
+          </button>
+
+          <button
+            type="button"
+            data-testid="mobile-top-logo-btn"
+            class="flex items-center gap-2.5 min-h-[40px] rounded-xl px-1 text-right press-feedback min-w-0 focus-ring"
+            @click="handleBrandLogoClick"
+          >
+            <span class="text-[15px] font-display font-bold tracking-tight text-[var(--text-main)] truncate">
+              {{ APP_CONFIG.name }}
+            </span>
+            <BrandMark size="md" />
+          </button>
+        </header>
+
+        <!-- 主内容滚动视图 -->
+        <main
+          ref="mainScrollRef"
+          class="relative flex-1 min-h-0 overflow-x-hidden scroll-contain hairline-scroll"
+          :class="isPracticeRoute ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'"
+        >
+          <slot />
+        </main>
+
+        <!-- C. < 1024px 底部原生感 4-Tab 弹性发光胶囊导航栏 -->
+        <nav
+          v-if="!isStandExpanded"
+          class="lg:hidden shrink-0 z-30 border-t backdrop-blur-md select-none"
+          :style="{
+            backgroundColor: 'var(--bg-tabbar)',
+            borderColor: 'var(--border-card)',
+            paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+          }"
+        >
+          <div class="relative grid grid-cols-4 px-2 py-1.5">
+            <!-- 居中微光弹性滑动胶囊 -->
+            <div
+              v-if="activeTabIndex >= 0"
+              aria-hidden="true"
+              class="pointer-events-none absolute top-1.5 left-2 flex justify-center transition-transform"
+              :style="{
+                width: 'calc((100% - 16px) / 4)',
+                transform: `translateX(${activeTabIndex * 100}%)`,
+                transitionDuration: '230ms',
+                transitionTimingFunction: 'cubic-bezier(0.28, 1.15, 0.42, 1)',
+              }"
+            >
+              <div
+                class="w-[54px] h-[30px] rounded-full"
+                style="
+                  background: linear-gradient(135deg, rgba(224, 90, 23, 0.18) 0%, rgba(194, 65, 12, 0.11) 100%);
+                  box-shadow: inset 0 1px 0 rgba(255, 214, 170, 0.35), 0 4px 12px -4px rgba(194, 65, 12, 0.24);
+                "
+              />
+            </div>
+
+            <button
+              v-for="(item, idx) in navItems"
+              :key="item.path"
+              type="button"
+              class="relative z-10 min-h-[46px] flex flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-semibold transition-colors press-feedback focus-ring"
+              :style="{
+                color:
+                  activeTabIndex === idx
+                    ? 'var(--brand-ink)'
+                    : 'var(--text-muted)',
+              }"
+              @click="go(item.path)"
+            >
+              <span
+                class="h-[26px] flex items-center justify-center transition-transform"
+                :style="{
+                  transform: activeTabIndex === idx ? 'translateY(-1px) scale(1.12)' : 'translateY(0) scale(1)',
+                  transitionDuration: '350ms',
+                  transitionTimingFunction: 'cubic-bezier(0.34, 1.48, 0.52, 1)',
+                }"
+              >
+                <component
+                  :is="item.icon"
+                  class="w-[18px] h-[18px]"
+                />
+              </span>
+              <span class="leading-none">{{ item.label }}</span>
+            </button>
+          </div>
+        </nav>
+
+        <AppToast />
+        <SideMenuDrawer />
+      </div>
+    </div>
+  </div>
+</template>

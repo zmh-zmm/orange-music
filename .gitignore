@@ -1,0 +1,20 @@
+# Dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+
+# TypeScript build caches
+*.tsbuildinfo
+
+# Local env & machine files
+.env
+.env.*
+*.local
+.DS_Store
+Thumbs.db
+
+# IDE / temp inspection artifacts
+.vscode/
+.idea/
+.oil-ui/
+*.log

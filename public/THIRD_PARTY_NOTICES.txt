@@ -1,0 +1,149 @@
+================================================================================
+ORANGE MUSIC v1.0.2 — THIRD-PARTY SOFTWARE, AUDIO, SCORE & FONT NOTICES
+================================================================================
+
+Orange Music Copyright (c) 2026 Orange Music Contributors
+Project License: GNU Affero General Public License v3.0 (AGPL-3.0-or-later)
+Source Repository: https://github.com/zmh-zmm/orange-music
+Full License Text: /LICENSE.txt
+
+This file lists third-party open-source packages, audio sample packs, classical
+scores, public-domain artwork, and webfont packages bundled with Orange Music.
+
+--------------------------------------------------------------------------------
+1. BUNDLED AUDIO SAMPLES & BUILT-IN SYNTHESIS ENGINES
+--------------------------------------------------------------------------------
+
+(a) Salamander Grand Piano V3 (CC-BY 3.0)
+    Author / Copyright: Copyright (c) Alexander Holm
+    License: Creative Commons Attribution 3.0 Unported (CC-BY 3.0)
+    License URL: https://creativecommons.org/licenses/by/3.0/
+    Scope: 29-point minor-third MP3 multi-samples across 3 velocity layers
+           (soft / medium / loud) + damper pedal recordings under
+           /samples/grand_piano/. Converted via @audio-samples/piano-mp3-velocity4,
+           velocity9, velocity14, and @audio-samples/piano-mp3-pedals.
+
+(b) FluidR3_GM SoundFont Extracts (MIT License)
+    Author / Copyright: Copyright (c) Frank Wen (extracted via midi-js-soundfonts)
+    License: MIT License
+    Scope: /samples/{electric_piano,strings,organ,celesta}/*.mp3
+
+(c) Built-in Algorithmic Hall Reverb & Web Audio Synthesized Drum Kit
+    Author / Copyright: Copyright (c) 2026 Orange Music Contributors (AGPL-3.0)
+    Scope: src/engine/audio/reverb.ts & src/engine/audio/synth.ts
+    Note: Generated purely in TypeScript/Web Audio at runtime; zero third-party
+          IR audio files or external drum samples are bundled.
+
+--------------------------------------------------------------------------------
+2. THIRD-PARTY SOFTWARE PACKAGES (RUNTIME & BUILD)
+--------------------------------------------------------------------------------
+
+- opensheetmusicdisplay (^3.0.0)
+  Copyright (c) OpenSheetMusicDisplay Contributors — BSD-3-Clause License
+  MusicXML engraving, transposition calculation, and interactive playback cursor.
+
+- echarts (^6.1.0) & vue-echarts (^8.4.0)
+  Copyright (c) Apache Software Foundation / ECharts Contributors — Apache-2.0 License
+  Calendar heatmap and 5-axis skill radar visualization.
+
+- vue (^3.5.47), pinia (^4.1.0), vue-router (^5.7.1)
+  Copyright (c) Evan You & Vue Contributors — MIT License
+
+- jszip (^3.10.2)
+  Copyright (c) Stuart Knightley & Contributors — Dual MIT / GPLv3 License
+  Compressed .mxl archive extraction in worker / browser contexts.
+
+- idb (^8.0.4)
+  Copyright (c) Jake Archibald — ISC License
+  IndexedDB offline practice history, takes, and imported score persistence.
+
+- lucide-vue-next (^1.0.0)
+  Copyright (c) Lucide Contributors — ISC License
+
+- tailwindcss (^4.3.5), vite (^8.4.4), vite-plugin-pwa (^2.0.0), workbox
+  Copyright (c) Tailwind Labs / Evan You / vite-pwa / Google LLC — MIT License
+
+- vitest (^5.1.2), @vue/test-utils (^2.6.0), jsdom (^29.1.1)
+  Copyright (c) Vitest / Vue / jsdom Contributors — MIT License
+  Unit, component, and DOM test runner environment.
+
+- fake-indexeddb (^6.2.9)
+  Copyright (c) Jeremy Scheff — Apache-2.0 License
+  Pure JS IndexedDB implementation for repository persistence tests.
+
+--------------------------------------------------------------------------------
+3. CLASSICAL SCORES & EDUCATIONAL REPERTOIRE
+--------------------------------------------------------------------------------
+
+- musetrainer/library (Public Domain Compositions; upstream repo has no LICENSE file)
+  24 curated masterworks (/scores/builtin-*.mxl) + Bach BWV 847 (course-bach-bwv847.mxl).
+  Downstream packagers with strict software-repo license policies may substitute
+  explicitly licensed engravings.
+
+- ya-luotao/dacapo (MIT License)
+  Robert Schumann Op. 68 No. 1 (builtin-schumann-melody.mxl)
+  Christian Petzold BWV Anh. 115 (builtin-petzold-minuet-gm.mxl)
+  Pyotr Ilyich Tchaikovsky Op. 39 No. 16 (builtin-tchaikovsky-old-french-song.mxl)
+  Frederic Chopin Op. 28 No. 20 (builtin-chopin-prelude-cm.mxl)
+  Carl Czerny Op. 599 No. 11 (course-czerny-op599-11.mxl)
+  Ferdinand Beyer Op. 101 No. 66 (course-beyer-op101-66.mxl)
+
+- EndeavorYen/Rexiano (GNU GPL-3.0 License)
+  Johannes Brahms Op. 49 No. 4 (builtin-brahms-lullaby.mxl)
+  Muzio Clementi Op. 36 No. 1 (builtin-clementi-sonatina-op36-1.mxl)
+  Ferdinand Beyer Op. 101 No. 15 (course-beyer-op101-15.mxl)
+  Johann Friedrich Burgmuller Op. 100 Nos. 1 & 2 (course-burgmuller-op100-{1,2}.mxl)
+  Compatible with Orange Music under GNU AGPL-3.0-or-later.
+
+--------------------------------------------------------------------------------
+4. ARTWORK & COVER IMAGES
+--------------------------------------------------------------------------------
+
+- Art Institute of Chicago Open Access (CC0 1.0 Public Domain Dedication)
+  All 30 classical artwork thumbnails under /covers/*.webp.
+
+- Orange Music Studio Illustrations (AGPL-3.0)
+  Original graphite/chalk sketch piano hero visuals under /hero/*.webp.
+
+--------------------------------------------------------------------------------
+5. SELF-HOSTED FONTS (SIL OPEN FONT LICENSE 1.1)
+--------------------------------------------------------------------------------
+
+- Newsreader (@fontsource-variable/newsreader) — Copyright Production Type — SIL OFL 1.1
+- Plus Jakarta Sans (@fontsource-variable/plus-jakarta-sans) — Copyright Tokotype — SIL OFL 1.1
+- Noto Serif SC (@fontsource/noto-serif-sc, weight 700) — Copyright Google/Adobe — SIL OFL 1.1
+- Noto Sans SC (@fontsource/noto-sans-sc, weights 400, 600) — Copyright Google/Adobe — SIL OFL 1.1
+
+================================================================================
+Standard Short Texts (MIT / BSD-3-Clause / Apache-2.0 / CC-BY 3.0 Summary)
+================================================================================
+
+MIT License:
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+
+BSD-3-Clause License (OpenSheetMusicDisplay):
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+Apache License 2.0 (Apache ECharts):
+Licensed under the Apache License, Version 2.0; you may not use bundled files
+except in compliance with the License. Full terms:
+https://www.apache.org/licenses/LICENSE-2.0

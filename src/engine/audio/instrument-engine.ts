@@ -1,0 +1,936 @@
+import {
+  AUDIO_CONFIG,
+  INSTRUMENT_CATALOG,
+  LOCAL_SAMPLE_PACKS,
+  PIANO_TONE_PROFILE_EQ,
+  type AudioEngineLoadStatus,
+  type InstrumentId,
+  type PianoToneProfile,
+  type ReverbPresetId,
+} from '../../config/audio';
+import type { InstrumentRoutingConfig } from '../types';
+import {
+  LocalMultiSampler,
+  type HdLayerProgressSnapshot,
+  type LocalNoteHandle,
+} from './local-sampler';
+import { sharedMobileAudioUnlocker } from './mobile-audio-unlock';
+import { StereoConvolutionReverb } from './reverb';
+import { PianoSynthEngine } from './synth';
+
+export interface ResolvedKeyVoice {
+  role: 'primary' | 'layer' | 'split-left';
+  instrument: InstrumentId;
+  gainRatio: number;
+}
+
+export interface InstrumentEngineStatusSnapshot {
+  status: AudioEngineLoadStatus;
+  progress: number;
+  loadedInstruments: InstrumentId[];
+  hdLayersReady: boolean;
+  hdProgress: number;
+}
+
+export const MAX_RESIDENT_SAMPLERS = 2;
+
+export function isLowMemoryOrMobileDevice(): boolean {
+  const navMem =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+      : undefined;
+  if (typeof navMem === 'number' && navMem <= 4) {
+    return true;
+  }
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.innerWidth === 'number' &&
+    window.innerWidth > 0 &&
+    window.innerWidth < 1024
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export const DEFAULT_ROUTING_CONFIG: InstrumentRoutingConfig = {
+  primaryInstrument: 'grand_piano',
+  layerEnabled: false,
+  layerInstrument: 'strings',
+  layerMix: 0.42,
+  splitEnabled: false,
+  splitPointMidi: 60,
+  leftInstrument: 'electric_piano',
+};
+
+/**
+ * 透明防破音软限幅波形曲线（安全范围内近乎纯线性，仅在满手强奏逼近 0 dBFS 时温和压顶）
+ */
+export function createSoftClipperCurve(samples = 1024): Float32Array<ArrayBuffer> {
+  const buf = new ArrayBuffer(samples * 4);
+  const curve = new Float32Array(buf);
+  const threshold = 0.84;
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / (samples - 1) - 1;
+    const absX = Math.abs(x);
+    if (absX <= threshold) {
+      curve[i] = x;
+    } else {
+      const sign = x < 0 ? -1 : 1;
+      const excess = (absX - threshold) / (1 - threshold);
+      curve[i] = sign * (threshold + (1 - threshold) * Math.tanh(excess * 1.45) * 0.96);
+    }
+  }
+  return curve;
+}
+
+export function resolveKeyVoices(
+  midi: number,
+  routing: InstrumentRoutingConfig
+): ResolvedKeyVoice[] {
+  const safeMix = Math.max(0, Math.min(1, routing.layerMix));
+
+  if (routing.splitEnabled && midi < routing.splitPointMidi) {
+    return [
+      {
+        role: 'split-left',
+        instrument: routing.leftInstrument,
+        gainRatio: 1.0,
+      },
+    ];
+  }
+
+  const voices: ResolvedKeyVoice[] = [
+    {
+      role: 'primary',
+      instrument: routing.primaryInstrument,
+      gainRatio: 1.0,
+    },
+  ];
+
+  if (
+    routing.layerEnabled &&
+    safeMix > 0.01 &&
+    routing.layerInstrument !== routing.primaryInstrument
+  ) {
+    voices.push({
+      role: 'layer',
+      instrument: routing.layerInstrument,
+      gainRatio: safeMix,
+    });
+  }
+
+  return voices;
+}
+
+export function resolvePercussionNoteIndex(midi: number, sampleNames: string[]): string | number {
+  if (sampleNames.length === 0) {
+    return 36 + (((midi - 36) % 12 + 12) % 12);
+  }
+  const index = (((midi - 36) % sampleNames.length) + sampleNames.length) % sampleNames.length;
+  return sampleNames[index] ?? 36;
+}
+
+function getInstrumentGainScale(id: InstrumentId): number {
+  return INSTRUMENT_CATALOG.find((c) => c.id === id)?.defaultGainScale ?? 1.0;
+}
+
+/**
+ * Orange Music v0.3 Hi-Fi 音乐厅真钢音频引擎（零 Vue 依赖、零外网依赖）
+ * - Phase 1 主中音层秒级就绪 + Phase 2 后台静默加载 3 力度层与真实踏板采样；
+ * - 3 段声学 Tone EQ（warm/balanced/bright）+ 真实大厅卷积混响 + 低抽吸温柔压限 + 透明软限幅器；
+ * - `muted === true` 硬锁置于整条母带链末端紧贴 `ctx.destination`，保证测评模式 100% 绝对静音零漏声。
+ */
+export class InstrumentAudioEngine {
+  private ctx: AudioContext | null = null;
+  private instrumentBus: GainNode | null = null;
+  private toneLowShelf: BiquadFilterNode | null = null;
+  private toneMidPeak: BiquadFilterNode | null = null;
+  private toneHighShelf: BiquadFilterNode | null = null;
+  private reverb: StereoConvolutionReverb | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
+  private softClipper: WaveShaperNode | null = null;
+  private masterGain: GainNode | null = null;
+
+  private fallbackSynth = new PianoSynthEngine();
+
+  private loadedSamplers = new Map<InstrumentId, LocalMultiSampler>();
+  private loadingPromises = new Map<InstrumentId, Promise<void>>();
+  private failedBackoffMap = new Map<InstrumentId, { failCount: number; nextRetryAt: number }>();
+  private statusMap = new Map<InstrumentId, AudioEngineLoadStatus>();
+  private progressMap = new Map<InstrumentId, number>();
+  private hdMap = new Map<InstrumentId, HdLayerProgressSnapshot>();
+  private accessSeq = 0;
+  private lastUsedSeqMap = new Map<InstrumentId, number>();
+
+  private activeSamplerHandles = new Map<
+    string,
+    Array<{ handle: LocalNoteHandle; instrument: InstrumentId; sustained: boolean }>
+  >();
+
+  private muted = false;
+  private assessmentHardMute = false;
+  private masterVolume = 0.72;
+  private sustainDown = false;
+  private reverbPreset: ReverbPresetId = 'studio';
+  private reverbWet = 0.22;
+  private toneProfile: PianoToneProfile = 'balanced';
+  private routing: InstrumentRoutingConfig = { ...DEFAULT_ROUTING_CONFIG };
+  private forceGrandPianoOnly = false;
+
+  private statusListeners = new Set<(snap: InstrumentEngineStatusSnapshot) => void>();
+
+  onStatusChange(cb: (snap: InstrumentEngineStatusSnapshot) => void): () => void {
+    this.statusListeners.add(cb);
+    cb(this.getStatusSnapshot());
+    return () => {
+      this.statusListeners.delete(cb);
+    };
+  }
+
+  getStatusSnapshot(): InstrumentEngineStatusSnapshot {
+    const primary = this.getEffectivePrimaryInstrument();
+    const primaryStatus = this.statusMap.get(primary) ?? 'idle';
+    const progress = this.progressMap.get(primary) ?? 0;
+    const hd = this.hdMap.get(primary) ?? { hdLayersReady: false, hdProgress: 0 };
+    const loaded: InstrumentId[] = [];
+    for (const [id, st] of this.statusMap.entries()) {
+      if (st === 'ready') loaded.push(id);
+    }
+    return {
+      status: primaryStatus,
+      progress,
+      loadedInstruments: loaded,
+      hdLayersReady: hd.hdLayersReady,
+      hdProgress: hd.hdProgress,
+    };
+  }
+
+  getEffectivePrimaryInstrument(): InstrumentId {
+    return this.forceGrandPianoOnly ? 'grand_piano' : this.routing.primaryInstrument;
+  }
+
+  getResidentSamplerIds(): InstrumentId[] {
+    return Array.from(this.loadedSamplers.keys());
+  }
+
+  private touchSamplerAccess(id: InstrumentId): void {
+    this.lastUsedSeqMap.set(id, ++this.accessSeq);
+  }
+
+  private evictLeastRecentlyUsedSamplers(
+    protectedIncomingId?: InstrumentId,
+    maxCount = MAX_RESIDENT_SAMPLERS
+  ): void {
+    if (this.loadedSamplers.size <= maxCount) return;
+
+    const protectedSet = new Set<InstrumentId>();
+    protectedSet.add(this.getEffectivePrimaryInstrument());
+    if (this.routing.layerEnabled) {
+      protectedSet.add(this.routing.layerInstrument);
+    }
+    if (this.routing.splitEnabled) {
+      protectedSet.add(this.routing.leftInstrument);
+    }
+    if (protectedIncomingId) {
+      protectedSet.add(protectedIncomingId);
+    }
+
+    while (this.loadedSamplers.size > maxCount) {
+      let oldestId: InstrumentId | null = null;
+      let oldestSeq = Number.POSITIVE_INFINITY;
+      for (const id of this.loadedSamplers.keys()) {
+        if (protectedSet.has(id)) continue;
+        const seq = this.lastUsedSeqMap.get(id) ?? 0;
+        if (seq < oldestSeq) {
+          oldestSeq = seq;
+          oldestId = id;
+        }
+      }
+      if (!oldestId) break;
+
+      const victim = this.loadedSamplers.get(oldestId);
+      try {
+        victim?.dispose();
+      } catch {
+        // ignore dispose error
+      }
+      this.loadedSamplers.delete(oldestId);
+      this.statusMap.delete(oldestId);
+      this.progressMap.delete(oldestId);
+      this.hdMap.delete(oldestId);
+      this.lastUsedSeqMap.delete(oldestId);
+
+      for (const [key, list] of this.activeSamplerHandles.entries()) {
+        const remaining = list.filter((item) => item.instrument !== oldestId);
+        if (remaining.length === 0) {
+          this.activeSamplerHandles.delete(key);
+        } else if (remaining.length !== list.length) {
+          this.activeSamplerHandles.set(key, remaining);
+        }
+      }
+    }
+  }
+
+  private emitStatus(): void {
+    const snap = this.getStatusSnapshot();
+    for (const listener of this.statusListeners) {
+      listener(snap);
+    }
+  }
+
+  private updateToneEqTargets(immediate = false): void {
+    if (!this.ctx || !this.toneLowShelf || !this.toneMidPeak || !this.toneHighShelf) {
+      return;
+    }
+    const spec = PIANO_TONE_PROFILE_EQ[this.toneProfile] ?? PIANO_TONE_PROFILE_EQ.balanced;
+    const sustainWarmBoost =
+      this.sustainDown && !this.muted && this.getEffectivePrimaryInstrument() === 'grand_piano'
+        ? 1.0
+        : 0;
+    const targetLow = spec.lowShelfDb + sustainWarmBoost;
+    const targetMid = spec.midPeakDb;
+    const targetHigh = spec.highShelfDb;
+    const now = this.ctx.currentTime;
+
+    if (immediate) {
+      this.toneLowShelf.gain.setValueAtTime(targetLow, now);
+      this.toneMidPeak.gain.setValueAtTime(targetMid, now);
+      this.toneHighShelf.gain.setValueAtTime(targetHigh, now);
+      return;
+    }
+
+    this.toneLowShelf.gain.setTargetAtTime(targetLow, now, 0.032);
+    this.toneMidPeak.gain.setTargetAtTime(targetMid, now, 0.032);
+    this.toneHighShelf.gain.setTargetAtTime(targetHigh, now, 0.032);
+  }
+
+  private ensureAudioGraph(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+      this.instrumentBus = this.ctx.createGain();
+      this.instrumentBus.gain.value = 1;
+
+      const eqSpec = PIANO_TONE_PROFILE_EQ[this.toneProfile] ?? PIANO_TONE_PROFILE_EQ.balanced;
+      this.toneLowShelf = this.ctx.createBiquadFilter();
+      this.toneLowShelf.type = 'lowshelf';
+      this.toneLowShelf.frequency.value = 165;
+      this.toneLowShelf.gain.value = eqSpec.lowShelfDb;
+
+      this.toneMidPeak = this.ctx.createBiquadFilter();
+      this.toneMidPeak.type = 'peaking';
+      this.toneMidPeak.frequency.value = 3100;
+      this.toneMidPeak.Q.value = 1.4;
+      this.toneMidPeak.gain.value = eqSpec.midPeakDb;
+
+      this.toneHighShelf = this.ctx.createBiquadFilter();
+      this.toneHighShelf.type = 'highshelf';
+      this.toneHighShelf.frequency.value = 8200;
+      this.toneHighShelf.gain.value = eqSpec.highShelfDb;
+
+      this.reverb = new StereoConvolutionReverb(this.ctx, this.reverbPreset, this.reverbWet);
+
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -11;
+      this.compressor.knee.value = 24;
+      this.compressor.ratio.value = 2.2;
+      this.compressor.attack.value = 0.012;
+      this.compressor.release.value = 0.22;
+
+      if (typeof this.ctx.createWaveShaper === 'function') {
+        this.softClipper = this.ctx.createWaveShaper();
+        this.softClipper.curve = createSoftClipperCurve();
+        this.softClipper.oversample = '2x';
+      } else {
+        this.softClipper = null;
+      }
+
+      // 静音硬锁始终处于母带链末端紧贴 ctx.destination
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
+
+      this.instrumentBus.connect(this.toneLowShelf);
+      this.toneLowShelf.connect(this.toneMidPeak);
+      this.toneMidPeak.connect(this.toneHighShelf);
+      this.toneHighShelf.connect(this.reverb.input);
+      this.reverb.output.connect(this.compressor);
+      if (this.softClipper) {
+        this.compressor.connect(this.softClipper);
+        this.softClipper.connect(this.masterGain);
+      } else {
+        this.compressor.connect(this.masterGain);
+      }
+      this.masterGain.connect(this.ctx.destination);
+
+      this.fallbackSynth.attachExternalBus(this.ctx, this.instrumentBus);
+      this.fallbackSynth.setMuted(this.muted);
+    }
+
+    if (this.ctx.state !== 'running') {
+      sharedMobileAudioUnlocker.wakeAudioContextSync(this.ctx);
+    }
+    return this.ctx;
+  }
+
+  /**
+   * 同步手势破冰解锁（必须在用户点击/触控事件首行、任何 await/setTimeout 前调用）
+   * 严禁改写 this.muted 或 masterGain 静音硬锁。
+   */
+  unlockSync(): AudioContext | null {
+    let resolvedCtx: AudioContext | null = null;
+    sharedMobileAudioUnlocker.unlockSync(() => {
+      resolvedCtx = this.ensureAudioGraph();
+      return resolvedCtx;
+    });
+    if (!this.muted && resolvedCtx) {
+      void this.ensureInstrumentLoaded(this.routing.primaryInstrument);
+    }
+    return resolvedCtx;
+  }
+
+  async unlock(): Promise<void> {
+    const ctx = this.unlockSync();
+    if (ctx && ctx.state !== 'running') {
+      try {
+        await ctx.resume();
+      } catch {
+        // ignore deferred resume failure outside gesture
+      }
+    }
+    if (!this.muted) {
+      void this.ensureInstrumentLoaded(this.routing.primaryInstrument);
+    }
+  }
+
+  preloadActive(): void {
+    const ctx = this.ensureAudioGraph();
+    if (!ctx) return;
+    void this.ensureInstrumentLoaded(this.routing.primaryInstrument);
+    if (this.routing.layerEnabled) {
+      void this.ensureInstrumentLoaded(this.routing.layerInstrument);
+    }
+    if (this.routing.splitEnabled) {
+      void this.ensureInstrumentLoaded(this.routing.leftInstrument);
+    }
+  }
+
+  /**
+   * 引擎底层测评硬静音锁：
+   * 锁定后任何 setMuted(false) / 音色切换 / 预设加载均无法解除静音，masterGain 强制维持 0。
+   */
+  setAssessmentHardMute(locked: boolean): void {
+    this.assessmentHardMute = locked;
+    if (locked) {
+      this.setMuted(true);
+    }
+  }
+
+  isAssessmentHardMuted(): boolean {
+    return this.assessmentHardMute;
+  }
+
+  setMuted(muted: boolean): void {
+    const effectiveMuted = this.assessmentHardMute ? true : muted;
+    this.muted = effectiveMuted;
+    this.fallbackSynth.setMuted(effectiveMuted);
+    if (effectiveMuted) {
+      this.reverb?.setSustainWetBoost(0);
+    }
+    if (this.masterGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setValueAtTime(effectiveMuted ? 0 : this.masterVolume, now);
+    }
+    this.updateToneEqTargets(true);
+    if (effectiveMuted) {
+      this.stopAll(true);
+    }
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  setVolume(volume: number): void {
+    this.masterVolume = Math.max(0, Math.min(1, volume));
+    this.fallbackSynth.setVolume(this.masterVolume);
+    if (this.masterGain && this.ctx && !this.muted) {
+      this.masterGain.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.015);
+    }
+  }
+
+  setToneProfile(profile: PianoToneProfile): void {
+    if (this.toneProfile === profile) return;
+    this.toneProfile = profile;
+    this.updateToneEqTargets(false);
+    // 确保即便切换音色性格也不会绕过静音硬锁
+    if (this.muted && this.masterGain && this.ctx) {
+      this.masterGain.gain.setValueAtTime(0, this.ctx.currentTime);
+    }
+  }
+
+  getToneProfile(): PianoToneProfile {
+    return this.toneProfile;
+  }
+
+  setReverbPreset(preset: ReverbPresetId): void {
+    this.reverbPreset = preset;
+    this.reverb?.setPreset(preset);
+  }
+
+  setReverbWet(wet: number): void {
+    this.reverbWet = Math.max(0, Math.min(0.8, wet));
+    this.reverb?.setWet(this.reverbWet);
+  }
+
+  getReverbPreset(): ReverbPresetId {
+    return this.reverbPreset;
+  }
+
+  getReverbWet(): number {
+    return this.reverbWet;
+  }
+
+  isForceGrandPianoOnly(): boolean {
+    return this.forceGrandPianoOnly;
+  }
+
+  async loadCustomIR(url: string): Promise<boolean> {
+    const ctx = this.ensureAudioGraph();
+    if (!ctx || !this.reverb) return false;
+    return this.reverb.loadCustomIR(url);
+  }
+
+  setRouting(next: InstrumentRoutingConfig): void {
+    this.routing = { ...next };
+    if (this.ctx) {
+      void this.ensureInstrumentLoaded(this.routing.primaryInstrument);
+      if (this.routing.layerEnabled) {
+        void this.ensureInstrumentLoaded(this.routing.layerInstrument);
+      }
+      if (this.routing.splitEnabled) {
+        void this.ensureInstrumentLoaded(this.routing.leftInstrument);
+      }
+    }
+    this.emitStatus();
+  }
+
+  getRouting(): InstrumentRoutingConfig {
+    return { ...this.routing };
+  }
+
+  setForceGrandPianoOnly(force: boolean): void {
+    this.forceGrandPianoOnly = force;
+    if (force && this.ctx) {
+      void this.ensureInstrumentLoaded('grand_piano');
+    }
+    this.emitStatus();
+  }
+
+  setSustain(down: boolean): void {
+    const wasDown = this.sustainDown;
+    this.sustainDown = down;
+    this.fallbackSynth.setSustain(down);
+
+    const isGrand = this.getEffectivePrimaryInstrument() === 'grand_piano';
+    if (!this.muted && isGrand) {
+      if (!wasDown && down) {
+        const grandSampler = this.loadedSamplers.get('grand_piano');
+        grandSampler?.playPedalSample('down', 0.08);
+        this.reverb?.setSustainWetBoost(0.06);
+      } else if (wasDown && !down) {
+        this.reverb?.setSustainWetBoost(0);
+      }
+      this.updateToneEqTargets(false);
+    } else {
+      this.reverb?.setSustainWetBoost(0);
+      this.updateToneEqTargets(true);
+    }
+
+    if (wasDown && !down) {
+      for (const [key, list] of this.activeSamplerHandles.entries()) {
+        const remaining = list.filter((item) => {
+          if (item.sustained) {
+            try {
+              item.handle.stop(false);
+            } catch {
+              // ignore stopped handle
+            }
+            return false;
+          }
+          return true;
+        });
+        if (remaining.length === 0) {
+          this.activeSamplerHandles.delete(key);
+        } else {
+          this.activeSamplerHandles.set(key, remaining);
+        }
+      }
+    }
+  }
+
+  noteOn(
+    midi: number,
+    velocity = 88,
+    overrideInstrument?: InstrumentId,
+    gainMultiplier = 1.0
+  ): void {
+    if (this.muted || velocity <= 0) return;
+    const ctx = this.ensureAudioGraph();
+    if (!ctx || !this.instrumentBus) return;
+
+    const effectiveRouting = this.forceGrandPianoOnly ? DEFAULT_ROUTING_CONFIG : this.routing;
+    const voices: ResolvedKeyVoice[] = overrideInstrument
+      ? [{ role: 'primary', instrument: overrideInstrument, gainRatio: 1.0 }]
+      : resolveKeyVoices(midi, effectiveRouting);
+
+    const groupKey = overrideInstrument ? `${midi}:ovr:${overrideInstrument}` : String(midi);
+
+    // 同音复击柔化处理：踩踏板允许同一音高最多保留 2 个叠加声部自然交融；未踩踏板则 42ms 指数平滑淡出旧声部
+    const existing = this.activeSamplerHandles.get(groupKey);
+    const retainedHandles: Array<{
+      handle: LocalNoteHandle;
+      instrument: InstrumentId;
+      sustained: boolean;
+    }> = [];
+
+    if (existing && existing.length > 0) {
+      if (this.sustainDown) {
+        while (existing.length > 1) {
+          const oldest = existing.shift();
+          if (oldest) {
+            try {
+              if (oldest.handle.softFadeOut) {
+                oldest.handle.softFadeOut(0.045);
+              } else {
+                oldest.handle.stop(true);
+              }
+            } catch {
+              // ignore
+            }
+          }
+        }
+        retainedHandles.push(...existing);
+      } else {
+        for (const item of existing) {
+          try {
+            if (item.handle.softFadeOut) {
+              item.handle.softFadeOut(0.042);
+            } else {
+              item.handle.stop(true);
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+      this.activeSamplerHandles.delete(groupKey);
+    }
+
+    const newHandles = [...retainedHandles];
+
+    for (const voice of voices) {
+      const scaledGain = Math.max(
+        0.05,
+        Math.min(1.15, voice.gainRatio * getInstrumentGainScale(voice.instrument) * gainMultiplier)
+      );
+      const sampler =
+        this.statusMap.get(voice.instrument) === 'ready'
+          ? this.loadedSamplers.get(voice.instrument)
+          : undefined;
+
+      if (sampler) {
+        this.touchSamplerAccess(voice.instrument);
+        try {
+          const handle = sampler.start({
+            note: midi,
+            velocity,
+            gainScale: scaledGain,
+          });
+          if (handle) {
+            newHandles.push({
+              handle,
+              instrument: voice.instrument,
+              sustained: false,
+            });
+            continue;
+          }
+        } catch {
+          // 解码节点异常时无缝回退本地柔化合成器
+        }
+      } else {
+        // 严禁在 noteOn 高频路径内部触发网络重试风暴；由加载管线或退避冷却窗口统一控制
+      }
+
+      this.fallbackSynth.noteOn(
+        midi,
+        velocity,
+        voice.instrument,
+        scaledGain,
+        `${groupKey}:${voice.role}`
+      );
+    }
+
+    if (newHandles.length > 0) {
+      this.activeSamplerHandles.set(groupKey, newHandles);
+    }
+  }
+
+  noteOff(midi: number, overrideInstrument?: InstrumentId): void {
+    const groupKey = overrideInstrument ? `${midi}:ovr:${overrideInstrument}` : String(midi);
+
+    const list = this.activeSamplerHandles.get(groupKey);
+    if (list) {
+      const remaining = list.filter((item) => {
+        const supportsSustain =
+          INSTRUMENT_CATALOG.find((c) => c.id === item.instrument)?.supportsSustain ?? true;
+        if (this.sustainDown && supportsSustain) {
+          item.sustained = true;
+          item.handle.setSustained?.(true);
+          return true;
+        }
+        try {
+          item.handle.stop(false);
+        } catch {
+          // ignore
+        }
+        return false;
+      });
+      if (remaining.length === 0) {
+        this.activeSamplerHandles.delete(groupKey);
+      } else {
+        this.activeSamplerHandles.set(groupKey, remaining);
+      }
+    }
+
+    this.fallbackSynth.noteOff(
+      midi,
+      overrideInstrument ? `${midi}:ovr:${overrideInstrument}:primary` : undefined
+    );
+  }
+
+  playDemoNote(midi: number, durationSec = 0.45, velocity = 82): void {
+    if (this.muted) return;
+    const override = this.forceGrandPianoOnly ? 'grand_piano' : undefined;
+    this.noteOn(midi, velocity, override, 0.92);
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        this.noteOff(midi, override);
+      }, Math.max(90, durationSec * 1000));
+    }
+  }
+
+  previewInstrumentChord(instrumentId: InstrumentId): void {
+    if (this.muted || typeof window === 'undefined') return;
+    this.touchSamplerAccess(instrumentId);
+    this.unlockSync();
+    const notes = instrumentId === 'percussion' ? [36, 38, 42] : [60, 64, 67, 71];
+    const releaseMs = instrumentId === 'percussion' ? 220 : 650;
+    notes.forEach((midi, idx) => {
+      const triggerNote = () => {
+        if (this.muted) return;
+        this.noteOn(midi, 76, instrumentId, 0.85);
+        window.setTimeout(() => {
+          this.noteOff(midi, instrumentId);
+        }, releaseMs);
+      };
+      if (idx === 0) {
+        triggerNote();
+      } else {
+        window.setTimeout(triggerNote, idx * 75);
+      }
+    });
+  }
+
+  stopAll(immediate = false): void {
+    for (const list of this.activeSamplerHandles.values()) {
+      for (const item of list) {
+        try {
+          item.handle.stop(immediate);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    this.activeSamplerHandles.clear();
+
+    for (const sampler of this.loadedSamplers.values()) {
+      try {
+        sampler.stop(immediate);
+      } catch {
+        // ignore
+      }
+    }
+
+    this.fallbackSynth.stopAll(immediate);
+    this.sustainDown = false;
+    this.reverb?.setSustainWetBoost(0);
+    this.updateToneEqTargets(immediate);
+  }
+
+  dispose(): void {
+    this.stopAll(true);
+    for (const sampler of this.loadedSamplers.values()) {
+      try {
+        sampler.dispose();
+      } catch {
+        // ignore
+      }
+    }
+    this.loadedSamplers.clear();
+    this.loadingPromises.clear();
+    this.lastUsedSeqMap.clear();
+    this.reverb?.dispose();
+    this.fallbackSynth.dispose();
+    if (this.ctx) {
+      void this.ctx.close();
+      this.ctx = null;
+    }
+    this.instrumentBus = null;
+    this.toneLowShelf = null;
+    this.toneMidPeak = null;
+    this.toneHighShelf = null;
+    this.reverb = null;
+    this.compressor = null;
+    this.softClipper = null;
+    this.masterGain = null;
+  }
+
+  private recordInstrumentLoadFailure(id: InstrumentId): void {
+    const prev = this.failedBackoffMap.get(id);
+    const failCount = (prev?.failCount ?? 0) + 1;
+    const backoffDelays = [15_000, 30_000, 60_000];
+    const delayMs = backoffDelays[Math.min(backoffDelays.length - 1, failCount - 1)];
+    this.failedBackoffMap.set(id, {
+      failCount,
+      nextRetryAt: Date.now() + delayMs,
+    });
+  }
+
+  private async ensureInstrumentLoaded(id: InstrumentId): Promise<void> {
+    if (id === 'percussion') {
+      // 打击乐由内置 Web Audio 纯合成引擎实时驱动，无需加载外部样本
+      this.statusMap.set(id, 'ready');
+      this.progressMap.set(id, 100);
+      this.hdMap.set(id, { hdLayersReady: true, hdProgress: 100 });
+      this.emitStatus();
+      return;
+    }
+
+    const existingStatus = this.statusMap.get(id);
+    if (existingStatus === 'ready') {
+      this.touchSamplerAccess(id);
+      return;
+    }
+    const inflight = this.loadingPromises.get(id);
+    if (inflight) return inflight;
+
+    const failState = this.failedBackoffMap.get(id);
+    if (failState && Date.now() < failState.nextRetryAt) {
+      if (existingStatus !== 'fallback') {
+        this.statusMap.set(id, 'fallback');
+        this.emitStatus();
+      }
+      return;
+    }
+
+    const ctx = this.ensureAudioGraph();
+    if (!ctx || !this.instrumentBus) {
+      this.statusMap.set(id, 'fallback');
+      this.emitStatus();
+      return;
+    }
+
+    this.evictLeastRecentlyUsedSamplers(id, MAX_RESIDENT_SAMPLERS - 1);
+
+    this.statusMap.set(id, 'loading');
+    this.progressMap.set(id, 5);
+    this.hdMap.set(id, { hdLayersReady: false, hdProgress: 0 });
+    this.emitStatus();
+
+    const baseSpec = LOCAL_SAMPLE_PACKS[id];
+    const useLowMemGrand = id === 'grand_piano' && isLowMemoryOrMobileDevice();
+    const spec =
+      useLowMemGrand && baseSpec.velocityLayers
+        ? {
+            ...baseSpec,
+            velocityLayers: baseSpec.velocityLayers.filter(
+              (l) => l.id === (baseSpec.defaultLayer ?? 'medium')
+            ),
+          }
+        : baseSpec;
+    const sampler = new LocalMultiSampler(
+      ctx,
+      this.instrumentBus,
+      spec,
+      AUDIO_CONFIG.samplesBaseUrl,
+      (loaded, total) => {
+        if (total > 0) {
+          const pct = Math.min(99, Math.round((loaded / total) * 100));
+          this.progressMap.set(id, pct);
+          this.emitStatus();
+        }
+      },
+      (hdSnap) => {
+        this.hdMap.set(id, hdSnap);
+        this.emitStatus();
+      }
+    );
+
+    const task = (async () => {
+      let timeoutTimer: number | undefined;
+      try {
+        const timeoutPromise = new Promise<boolean>((resolve) => {
+          timeoutTimer = window.setTimeout(() => {
+            sampler.dispose();
+            resolve(false);
+          }, AUDIO_CONFIG.loadTimeoutMs);
+        });
+        const loadedOk = await Promise.race([sampler.load(), timeoutPromise]);
+        if (timeoutTimer !== undefined) {
+          window.clearTimeout(timeoutTimer);
+        }
+
+        if (!loadedOk) {
+          sampler.dispose();
+          this.recordInstrumentLoadFailure(id);
+          this.statusMap.set(id, 'fallback');
+          this.progressMap.set(id, 0);
+          this.hdMap.set(id, { hdLayersReady: false, hdProgress: 0 });
+          this.emitStatus();
+          return;
+        }
+
+        this.failedBackoffMap.delete(id);
+        this.loadedSamplers.set(id, sampler);
+        this.touchSamplerAccess(id);
+        this.evictLeastRecentlyUsedSamplers(id);
+        this.statusMap.set(id, 'ready');
+        this.progressMap.set(id, 100);
+        this.hdMap.set(id, sampler.getHdProgressSnapshot());
+        this.emitStatus();
+      } catch {
+        sampler.dispose();
+        this.recordInstrumentLoadFailure(id);
+        this.statusMap.set(id, 'fallback');
+        this.progressMap.set(id, 0);
+        this.hdMap.set(id, { hdLayersReady: false, hdProgress: 0 });
+        this.emitStatus();
+      } finally {
+        if (timeoutTimer !== undefined) {
+          window.clearTimeout(timeoutTimer);
+        }
+        this.loadingPromises.delete(id);
+      }
+    })();
+
+    this.loadingPromises.set(id, task);
+    return task;
+  }
+}

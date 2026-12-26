@@ -1,0 +1,676 @@
+import type { InstrumentId } from '../../config/audio';
+import { safeFetchArrayBuffer } from '../net/safe-fetch';
+import {
+  MAX_ACTIVE_VOICES,
+  computePianoReleaseSpec,
+  computePlayerStereoPan,
+  pickVoiceIndexToSteal,
+  resolveVelocityLayerMix,
+  type ActiveVoiceMeta,
+  type VelocityLayerId,
+} from './piano-acoustics';
+
+export interface VelocityLayerSpec {
+  id: VelocityLayerId;
+  subDir: string;
+  notes: Record<number, string>;
+}
+
+export interface LocalSamplePackSpec {
+  id: InstrumentId;
+  mode: 'pitched' | 'oneshot';
+  notes?: Record<number, string>;
+  defaultLayer?: VelocityLayerId;
+  velocityLayers?: VelocityLayerSpec[];
+  pedals?: {
+    down: string;
+    up: string;
+  };
+  slots?: Array<{ name: string; file: string }>;
+  supportsSustain: boolean;
+}
+
+export interface HdLayerProgressSnapshot {
+  hdLayersReady: boolean;
+  hdProgress: number;
+}
+
+export interface LocalNoteHandle {
+  stop: (immediate?: boolean) => void;
+  softFadeOut?: (durationSec?: number) => void;
+  setSustained?: (sustained: boolean) => void;
+}
+
+interface LayeredBufferEntry {
+  buffers: Map<number, AudioBuffer>;
+  sortedMidis: number[];
+}
+
+interface VoiceRecord extends ActiveVoiceMeta {
+  id: number;
+  handle: LocalNoteHandle;
+}
+
+/**
+ * 在已加载的采样音高列表中查找距离目标 MIDI 最近的采样点
+ */
+export function findNearestSampleMidi(
+  targetMidi: number,
+  availableMidis: readonly number[]
+): number | null {
+  if (availableMidis.length === 0) return null;
+  let best = availableMidis[0];
+  let bestDiff = Math.abs(best - targetMidi);
+  for (let i = 1; i < availableMidis.length; i++) {
+    const candidate = availableMidis[i];
+    const diff = Math.abs(candidate - targetMidi);
+    if (diff < bestDiff) {
+      best = candidate;
+      bestDiff = diff;
+    }
+  }
+  return best;
+}
+
+/**
+ * 精确十二平均律变调播放速率：playbackRate = 2 ^ ((target - nearest) / 12)
+ */
+export function computePitchPlaybackRate(targetMidi: number, sourceMidi: number): number {
+  return Math.pow(2, (targetMidi - sourceMidi) / 12);
+}
+
+/**
+ * 打击乐全键盘槽位映射（保证 37 键 / 88 键全音域敲击均对应有效鼓件 MP3）
+ */
+export function resolvePercussionSlotIndex(midi: number, slotCount: number): number {
+  if (slotCount <= 0) return 0;
+  return (((midi - 36) % slotCount) + slotCount) % slotCount;
+}
+
+/**
+ * 力度响应曲线：兼顾轻弹温润与强奏颗粒感，并映射低通明亮度截止频率
+ * - 当多力度真采样层就绪（hasMultiVelocity=true）时，放宽低通截止频带以完整保留真实击弦泛音变化
+ */
+export function computeVelocityGainAndCutoff(
+  velocity: number,
+  gainScale = 1.0,
+  hasMultiVelocity = false
+): { gain: number; cutoffHz: number } {
+  const velNorm = Math.max(0.05, Math.min(1, velocity / 127));
+  if (hasMultiVelocity) {
+    const curved = Math.pow(velNorm, 1.18);
+    const gain = Math.max(0.05, Math.min(1.15, curved * 0.94 * gainScale));
+    const cutoffHz = Math.round(3400 + Math.pow(velNorm, 0.92) * 15100);
+    return { gain, cutoffHz };
+  }
+  const curved = Math.pow(velNorm, 1.32);
+  const gain = Math.max(0.04, Math.min(1.15, curved * 0.92 * gainScale));
+  const cutoffHz = Math.round(1600 + Math.pow(velNorm, 1.05) * 14400);
+  return { gain, cutoffHz };
+}
+
+/**
+ * 兼容新版 Promise 与早期 Safari 回调式 AudioContext.decodeAudioData
+ */
+export function decodeAudioBufferCompat(
+  ctx: AudioContext,
+  arrayBuffer: ArrayBuffer
+): Promise<AudioBuffer> {
+  return new Promise<AudioBuffer>((resolve, reject) => {
+    let settled = false;
+    try {
+      const maybePromise = ctx.decodeAudioData(
+        arrayBuffer,
+        (decoded) => {
+          if (!settled) {
+            settled = true;
+            resolve(decoded);
+          }
+        },
+        (err) => {
+          if (!settled) {
+            settled = true;
+            reject(err ?? new Error('Audio decode failed'));
+          }
+        }
+      );
+      if (maybePromise && typeof maybePromise.then === 'function') {
+        maybePromise.then(
+          (decoded) => {
+            if (!settled) {
+              settled = true;
+              resolve(decoded);
+            }
+          },
+          (err) => {
+            if (!settled) {
+              settled = true;
+              reject(err ?? new Error('Audio decode failed'));
+            }
+          }
+        );
+      }
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    }
+  });
+}
+
+/**
+ * 纯 TS 同源本地多点分层采样器
+ * - 支持 Phase 1 首响优先层秒级就绪 + Phase 2 后台静默补全 3 力度层与踏板采样；
+ * - 支持 3 力度层等功率交叉淡变、演奏者立体声场、分音域阻尼释放与高音无制音器余韵、56 复音智能抢占。
+ */
+export class LocalMultiSampler {
+  private readonly ctx: AudioContext;
+  private readonly destination: AudioNode;
+  private readonly spec: LocalSamplePackSpec;
+  private readonly baseUrl: string;
+  private readonly onProgress?: (loaded: number, total: number) => void;
+  private readonly onHdProgress?: (snap: HdLayerProgressSnapshot) => void;
+
+  private pitchedBuffers = new Map<number, AudioBuffer>();
+  private sortedMidis: number[] = [];
+  private layeredBuffers = new Map<VelocityLayerId, LayeredBufferEntry>();
+  private pedalBuffers = new Map<'down' | 'up', AudioBuffer>();
+  private oneshotBuffers: AudioBuffer[] = [];
+
+  private activeVoices: VoiceRecord[] = [];
+  private nextVoiceId = 1;
+  private hdSnapshot: HdLayerProgressSnapshot = { hdLayersReady: false, hdProgress: 0 };
+  private disposed = false;
+  private abortController = new AbortController();
+
+  constructor(
+    ctx: AudioContext,
+    destination: AudioNode,
+    spec: LocalSamplePackSpec,
+    baseUrl = '/samples/',
+    onProgress?: (loaded: number, total: number) => void,
+    onHdProgress?: (snap: HdLayerProgressSnapshot) => void
+  ) {
+    this.ctx = ctx;
+    this.destination = destination;
+    this.spec = spec;
+    this.baseUrl = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+    this.onProgress = onProgress;
+    this.onHdProgress = onHdProgress;
+  }
+
+  getHdProgressSnapshot(): HdLayerProgressSnapshot {
+    return { ...this.hdSnapshot };
+  }
+
+  private updateHdSnapshot(hdLayersReady: boolean, hdProgress: number): void {
+    this.hdSnapshot = {
+      hdLayersReady,
+      hdProgress: Math.max(0, Math.min(100, Math.round(hdProgress))),
+    };
+    this.onHdProgress?.({ ...this.hdSnapshot });
+  }
+
+  private async fetchAndDecode(url: string): Promise<AudioBuffer | null> {
+    if (this.disposed) return null;
+    try {
+      const arr = await safeFetchArrayBuffer(url, {
+        timeoutMs: 12_000,
+        signal: this.abortController.signal,
+      });
+      if (this.disposed) return null;
+      return await decodeAudioBufferCompat(this.ctx, arr);
+    } catch {
+      return null;
+    }
+  }
+
+  private async loadNoteMap(
+    entries: Array<{ midi: number; url: string }>,
+    concurrency: number,
+    onStep?: (done: number, total: number) => void
+  ): Promise<LayeredBufferEntry | null> {
+    const buffers = new Map<number, AudioBuffer>();
+    let cursor = 0;
+    let completed = 0;
+    const total = entries.length;
+
+    const worker = async () => {
+      while (cursor < entries.length && !this.disposed) {
+        const task = entries[cursor++];
+        const buf = await this.fetchAndDecode(task.url);
+        if (!this.disposed && buf) {
+          buffers.set(task.midi, buf);
+        }
+        completed += 1;
+        onStep?.(completed, total);
+      }
+    };
+
+    const workers = Array.from(
+      { length: Math.min(concurrency, Math.max(1, entries.length)) },
+      () => worker()
+    );
+    await Promise.all(workers);
+
+    if (this.disposed || buffers.size === 0) return null;
+    const sortedMidis = Array.from(buffers.keys()).sort((a, b) => a - b);
+    return { buffers, sortedMidis };
+  }
+
+  private async loadLayeredInstrument(): Promise<boolean> {
+    const layers = this.spec.velocityLayers ?? [];
+    if (layers.length === 0) return false;
+
+    const primaryId = this.spec.defaultLayer ?? 'medium';
+    const primaryLayer = layers.find((l) => l.id === primaryId) ?? layers[0];
+    const remainingLayers = layers.filter((l) => l.id !== primaryLayer.id);
+
+    const buildEntries = (layer: VelocityLayerSpec) => {
+      const prefix = layer.subDir ? `${layer.subDir}/` : '';
+      return Object.entries(layer.notes)
+        .map(([midiStr, file]) => ({
+          midi: Number(midiStr),
+          url: `${this.baseUrl}${this.spec.id}/${prefix}${file}`,
+        }))
+        .filter((item) => Number.isFinite(item.midi) && Boolean(item.url));
+    };
+
+    // Phase 1: 优先加载主中音层 (concurrency = 6)，首响秒开
+    const phase1Entries = buildEntries(primaryLayer);
+    const primaryEntry = await this.loadNoteMap(phase1Entries, 6, (done, total) => {
+      this.onProgress?.(done, total);
+    });
+
+    if (this.disposed || !primaryEntry) {
+      return false;
+    }
+
+    this.layeredBuffers.set(primaryLayer.id, primaryEntry);
+
+    // 若只有一层，直接标记增强层完全就绪
+    const hasPedals = Boolean(this.spec.pedals?.down || this.spec.pedals?.up);
+    if (remainingLayers.length === 0 && !hasPedals) {
+      this.updateHdSnapshot(true, 100);
+      return true;
+    }
+
+    // Phase 2: 后台低并发静默补全 soft / loud 与踏板采样，不抢占实时发声线程
+    this.updateHdSnapshot(false, 0);
+    void this.loadEnhancementLayersInBackground(remainingLayers, buildEntries);
+    return true;
+  }
+
+  private async loadEnhancementLayersInBackground(
+    remainingLayers: VelocityLayerSpec[],
+    buildEntries: (layer: VelocityLayerSpec) => Array<{ midi: number; url: string }>
+  ): Promise<void> {
+    const pedalTasks: Array<{ kind: 'down' | 'up'; url: string }> = [];
+    if (this.spec.pedals?.down) {
+      pedalTasks.push({ kind: 'down', url: `${this.baseUrl}${this.spec.id}/${this.spec.pedals.down}` });
+    }
+    if (this.spec.pedals?.up) {
+      pedalTasks.push({ kind: 'up', url: `${this.baseUrl}${this.spec.id}/${this.spec.pedals.up}` });
+    }
+
+    const totalPhase2 =
+      remainingLayers.reduce((acc, l) => acc + Object.keys(l.notes).length, 0) + pedalTasks.length;
+    let donePhase2 = 0;
+
+    for (const layer of remainingLayers) {
+      if (this.disposed) return;
+      const entries = buildEntries(layer);
+      const result = await this.loadNoteMap(entries, 3, () => {
+        donePhase2 += 1;
+        if (!this.disposed && totalPhase2 > 0) {
+          this.updateHdSnapshot(false, Math.min(99, (donePhase2 / totalPhase2) * 100));
+        }
+      });
+      if (!this.disposed && result) {
+        // 整层原子挂载，绝不中断正在发声的声部
+        this.layeredBuffers.set(layer.id, result);
+      }
+    }
+
+    for (const pt of pedalTasks) {
+      if (this.disposed) return;
+      const buf = await this.fetchAndDecode(pt.url);
+      if (!this.disposed && buf) {
+        this.pedalBuffers.set(pt.kind, buf);
+      }
+      donePhase2 += 1;
+      if (!this.disposed && totalPhase2 > 0) {
+        this.updateHdSnapshot(false, Math.min(99, (donePhase2 / totalPhase2) * 100));
+      }
+    }
+
+    if (!this.disposed) {
+      const targetLayerCount = this.spec.velocityLayers?.length ?? 1;
+      this.updateHdSnapshot(this.layeredBuffers.size >= targetLayerCount, 100);
+    }
+  }
+
+  async load(): Promise<boolean> {
+    if (this.disposed) return false;
+
+    if (this.spec.mode === 'pitched' && this.spec.velocityLayers?.length) {
+      return this.loadLayeredInstrument();
+    }
+
+    const tasks: Array<{ key: number; url: string }> = [];
+    if (this.spec.mode === 'pitched' && this.spec.notes) {
+      for (const [midiStr, file] of Object.entries(this.spec.notes)) {
+        const midi = Number(midiStr);
+        if (Number.isFinite(midi) && file) {
+          tasks.push({ key: midi, url: `${this.baseUrl}${this.spec.id}/${file}` });
+        }
+      }
+    } else if (this.spec.mode === 'oneshot' && this.spec.slots) {
+      this.spec.slots.forEach((slot, idx) => {
+        tasks.push({ key: idx, url: `${this.baseUrl}${this.spec.id}/${slot.file}` });
+      });
+    }
+
+    if (tasks.length === 0) return false;
+
+    let completed = 0;
+    let decodedCount = 0;
+    const total = tasks.length;
+    const oneShotArray: Array<AudioBuffer | undefined> = new Array(total);
+
+    const concurrency = 6;
+    let cursor = 0;
+
+    const worker = async () => {
+      while (cursor < tasks.length && !this.disposed) {
+        const task = tasks[cursor++];
+        const audioBuf = await this.fetchAndDecode(task.url);
+        if (!this.disposed && audioBuf) {
+          if (this.spec.mode === 'pitched') {
+            this.pitchedBuffers.set(task.key, audioBuf);
+          } else {
+            oneShotArray[task.key] = audioBuf;
+          }
+          decodedCount += 1;
+        }
+        completed += 1;
+        this.onProgress?.(completed, total);
+      }
+    };
+
+    const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker());
+    await Promise.all(workers);
+
+    if (this.disposed || decodedCount === 0) {
+      return false;
+    }
+
+    if (this.spec.mode === 'pitched') {
+      this.sortedMidis = Array.from(this.pitchedBuffers.keys()).sort((a, b) => a - b);
+      this.updateHdSnapshot(true, 100);
+      return this.sortedMidis.length > 0;
+    }
+
+    this.oneshotBuffers = oneShotArray.filter((b): b is AudioBuffer => Boolean(b));
+    this.updateHdSnapshot(true, 100);
+    return this.oneshotBuffers.length > 0;
+  }
+
+  private enforcePolyphonyLimit(): void {
+    while (this.activeVoices.length >= MAX_ACTIVE_VOICES) {
+      const victimIdx = pickVoiceIndexToSteal(this.activeVoices);
+      if (victimIdx === null || victimIdx < 0) break;
+      const [victim] = this.activeVoices.splice(victimIdx, 1);
+      try {
+        if (victim.handle.softFadeOut) {
+          victim.handle.softFadeOut(0.045);
+        } else {
+          victim.handle.stop(true);
+        }
+      } catch {
+        // ignore already stopped voice
+      }
+    }
+  }
+
+  start(opts: { note: number; velocity: number; gainScale?: number }): LocalNoteHandle | null {
+    if (this.disposed) return null;
+
+    const triggerParts: Array<{ buffer: AudioBuffer; playbackRate: number; weight: number }> = [];
+    const isGrandPiano = this.spec.id === 'grand_piano';
+    let hasMultiVelocity = false;
+
+    if (this.spec.mode === 'oneshot') {
+      if (this.oneshotBuffers.length === 0) return null;
+      const slotIdx = resolvePercussionSlotIndex(opts.note, this.oneshotBuffers.length);
+      const buffer = this.oneshotBuffers[slotIdx];
+      if (!buffer) return null;
+      triggerParts.push({ buffer, playbackRate: 1.0, weight: 1.0 });
+    } else if (this.layeredBuffers.size > 0) {
+      const availableLayers = Array.from(this.layeredBuffers.keys());
+      hasMultiVelocity = availableLayers.length >= 2;
+      const mix = resolveVelocityLayerMix(opts.velocity, availableLayers);
+      for (const item of mix) {
+        const entry = this.layeredBuffers.get(item.layer);
+        if (!entry) continue;
+        const nearestMidi = findNearestSampleMidi(opts.note, entry.sortedMidis);
+        if (nearestMidi === null) continue;
+        const buf = entry.buffers.get(nearestMidi);
+        if (!buf) continue;
+        triggerParts.push({
+          buffer: buf,
+          playbackRate: computePitchPlaybackRate(opts.note, nearestMidi),
+          weight: item.weight,
+        });
+      }
+    } else {
+      const nearestMidi = findNearestSampleMidi(opts.note, this.sortedMidis);
+      if (nearestMidi === null) return null;
+      const buffer = this.pitchedBuffers.get(nearestMidi);
+      if (!buffer) return null;
+      triggerParts.push({
+        buffer,
+        playbackRate: computePitchPlaybackRate(opts.note, nearestMidi),
+        weight: 1.0,
+      });
+    }
+
+    if (triggerParts.length === 0) return null;
+
+    this.enforcePolyphonyLimit();
+
+    const now = this.ctx.currentTime;
+    const { gain, cutoffHz } = computeVelocityGainAndCutoff(
+      opts.velocity,
+      opts.gainScale ?? 1.0,
+      hasMultiVelocity
+    );
+    const releaseSpec = computePianoReleaseSpec(opts.note, isGrandPiano);
+    const panValue = isGrandPiano ? computePlayerStereoPan(opts.note) : 0;
+
+    const voiceId = this.nextVoiceId++;
+    const subNodes: Array<{
+      src: AudioBufferSourceNode;
+      filter: BiquadFilterNode;
+      panner: StereoPannerNode | null;
+      voiceGain: GainNode;
+    }> = [];
+
+    let stopped = false;
+    let remainingEnded = triggerParts.length;
+
+    const removeVoiceRecord = () => {
+      const idx = this.activeVoices.findIndex((v) => v.id === voiceId);
+      if (idx >= 0) {
+        this.activeVoices.splice(idx, 1);
+      }
+    };
+
+    const cleanupNodes = () => {
+      removeVoiceRecord();
+      for (const node of subNodes) {
+        try {
+          node.src.disconnect();
+          node.filter.disconnect();
+          node.panner?.disconnect();
+          node.voiceGain.disconnect();
+        } catch {
+          // ignore already disconnected nodes
+        }
+      }
+    };
+
+    for (const part of triggerParts) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = part.buffer;
+      src.playbackRate.setValueAtTime(part.playbackRate, now);
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(cutoffHz, now);
+      filter.Q.value = 0.52;
+
+      let panner: StereoPannerNode | null = null;
+      if (isGrandPiano && typeof this.ctx.createStereoPanner === 'function') {
+        panner = this.ctx.createStereoPanner();
+        panner.pan.setValueAtTime(panValue, now);
+      }
+
+      const voiceGain = this.ctx.createGain();
+      const targetPartGain = Math.max(0.01, gain * part.weight);
+      voiceGain.gain.setValueAtTime(0.0005, now);
+      voiceGain.gain.linearRampToValueAtTime(targetPartGain, now + 0.003);
+
+      src.connect(filter);
+      if (panner) {
+        filter.connect(panner);
+        panner.connect(voiceGain);
+      } else {
+        filter.connect(voiceGain);
+      }
+      voiceGain.connect(this.destination);
+
+      src.onended = () => {
+        remainingEnded -= 1;
+        if (remainingEnded <= 0) {
+          cleanupNodes();
+        }
+      };
+
+      src.start(now);
+      subNodes.push({ src, filter, panner, voiceGain });
+    }
+
+    const rampStopAllNodes = (fadeSec: number) => {
+      const t = this.ctx.currentTime;
+      for (const node of subNodes) {
+        try {
+          node.voiceGain.gain.cancelScheduledValues(t);
+          node.voiceGain.gain.setValueAtTime(Math.max(0.0005, node.voiceGain.gain.value), t);
+          node.voiceGain.gain.exponentialRampToValueAtTime(0.0001, t + fadeSec);
+          node.src.stop(t + fadeSec + 0.025);
+        } catch {
+          cleanupNodes();
+        }
+      }
+    };
+
+    const record: VoiceRecord = {
+      id: voiceId,
+      midi: opts.note,
+      startedAt: now,
+      velocity: opts.velocity,
+      held: true,
+      sustained: false,
+      released: false,
+      handle: {
+        stop: (immediate = false) => {
+          if (stopped) return;
+          if (this.spec.mode === 'oneshot' && !immediate) {
+            return;
+          }
+          record.held = false;
+          record.sustained = false;
+          record.released = true;
+
+          // 高音无制音器区（F6–C8）：正常松键保留自然飘散余韵；仅在急停/静音切换时强制切断
+          if (!immediate && releaseSpec.undamped) {
+            return;
+          }
+
+          stopped = true;
+          const releaseSec = immediate ? 0.032 : releaseSpec.releaseSec;
+          rampStopAllNodes(releaseSec);
+        },
+        softFadeOut: (durationSec = 0.044) => {
+          if (stopped) return;
+          stopped = true;
+          record.held = false;
+          record.sustained = false;
+          record.released = true;
+          rampStopAllNodes(Math.max(0.02, durationSec));
+        },
+        setSustained: (sustained: boolean) => {
+          if (stopped) return;
+          if (sustained) {
+            record.held = false;
+            record.sustained = true;
+          }
+        },
+      },
+    };
+
+    this.activeVoices.push(record);
+    return record.handle;
+  }
+
+  /**
+   * 极克制地触发真实延音踏板机械共鸣音（需外部确保未处于静音态）
+   */
+  playPedalSample(type: 'down' | 'up', gainAmount = 0.08): void {
+    if (this.disposed) return;
+    const buffer = this.pedalBuffers.get(type);
+    if (!buffer) return;
+
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const gain = this.ctx.createGain();
+    const safeGain = Math.max(0.01, Math.min(0.16, gainAmount));
+    gain.gain.setValueAtTime(safeGain, now);
+
+    src.connect(gain);
+    gain.connect(this.destination);
+    src.onended = () => {
+      try {
+        src.disconnect();
+        gain.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+    src.start(now);
+  }
+
+  stop(immediate = false): void {
+    for (const voice of [...this.activeVoices]) {
+      voice.handle.stop(immediate);
+    }
+    if (immediate) {
+      this.activeVoices = [];
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.abortController.abort();
+    this.stop(true);
+    this.pitchedBuffers.clear();
+    this.sortedMidis = [];
+    this.layeredBuffers.clear();
+    this.pedalBuffers.clear();
+    this.oneshotBuffers = [];
+  }
+}

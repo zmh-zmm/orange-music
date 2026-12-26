@@ -1,0 +1,843 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import {
+  Archive,
+  ArrowRight,
+  AudioLines,
+  Bell,
+  BookmarkPlus,
+  Drum,
+  Layers,
+  Mic,
+  Piano,
+  Play,
+  Sliders,
+  Split,
+  Square,
+  Trash2,
+  Volume2,
+  VolumeX,
+  Waves,
+  Zap,
+} from 'lucide-vue-next';
+import PianoKeyboard from '../components/PianoKeyboard.vue';
+import SegmentedControl, { type SegmentOption } from '../components/ui/SegmentedControl.vue';
+import ToggleSwitch from '../components/ui/ToggleSwitch.vue';
+import {
+  INSTRUMENT_CATALOG,
+  REVERB_PRESETS,
+  type InstrumentId,
+  type MemoryPresetId,
+  type PianoToneProfile,
+} from '../config/audio';
+import { midiToPitchName } from '../engine/score/musicxml-parser';
+import { formatActiveStudioSummary, useLocale, useMessages } from '../i18n';
+import { engineRuntime, useDeviceStore } from '../stores/device';
+import { useInstrumentStore } from '../stores/instrument';
+import { useLibraryStore } from '../stores/library';
+import { useUiStore } from '../stores/ui';
+
+const route = useRoute();
+const router = useRouter();
+const msg = useMessages();
+const { locale } = useLocale();
+const deviceStore = useDeviceStore();
+const instrumentStore = useInstrumentStore();
+const libraryStore = useLibraryStore();
+const uiStore = useUiStore();
+
+const savePresetMode = ref(false);
+const savingToArchive = ref(false);
+const archiveTitleInput = ref('');
+const dualTrackSectionRef = ref<HTMLElement | null>(null);
+let longPressTimer: number | null = null;
+let longPressTriggered = false;
+
+const splitPointPresets = [48, 55, 60, 64, 67];
+
+const timbreIcons: Record<InstrumentId, typeof Piano> = {
+  grand_piano: Piano,
+  electric_piano: Zap,
+  strings: AudioLines,
+  organ: Sliders,
+  celesta: Bell,
+  percussion: Drum,
+};
+
+const statusBadge = computed(() => {
+  const st = instrumentStore.sampleStatus;
+  if (st === 'ready') {
+    if (instrumentStore.routing.primaryInstrument === 'grand_piano') {
+      if (instrumentStore.hdLayersReady) {
+        return {
+          text: msg.instrument.statusReady3Layer,
+          style: { backgroundColor: 'var(--color-correct-bg)', color: 'var(--color-correct)' },
+        };
+      }
+      return {
+        text: `${msg.instrument.statusEnhancingPrefix} ${instrumentStore.hdProgress}%`,
+        style: { backgroundColor: 'var(--color-correct-bg)', color: 'var(--color-correct)' },
+      };
+    }
+    return {
+      text: msg.instrument.statusReady,
+      style: { backgroundColor: 'var(--color-correct-bg)', color: 'var(--color-correct)' },
+    };
+  }
+  if (st === 'loading') {
+    return {
+      text: `${msg.instrument.statusLoading} ${instrumentStore.sampleProgress}%`,
+      style: { backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' },
+    };
+  }
+  if (st === 'fallback') {
+    return {
+      text: msg.instrument.statusFallback,
+      style: { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-body)' },
+    };
+  }
+  return {
+    text: msg.instrument.statusIdle,
+    style: { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' },
+  };
+});
+
+const toneProfileOptions = computed<SegmentOption[]>(() => [
+  { value: 'warm', label: msg.instrument.toneProfiles.warm },
+  { value: 'balanced', label: msg.instrument.toneProfiles.balanced },
+  { value: 'bright', label: msg.instrument.toneProfiles.bright },
+]);
+
+const activeStudioSummary = computed(() =>
+  formatActiveStudioSummary(
+    instrumentStore.routing,
+    instrumentStore.reverbPreset,
+    instrumentStore.reverbWet,
+    msg
+  )
+);
+
+const hasAnyTrackAudio = computed(
+  () => instrumentStore.track1.noteCount > 0 || instrumentStore.track2.noteCount > 0
+);
+
+function formatTrackDuration(ms: number): string {
+  if (ms <= 0) return '0:00';
+  const sec = Math.max(1, Math.round(ms / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function getPresetTitle(id: MemoryPresetId): string {
+  const preset = instrumentStore.presets.find((p) => p.id === id);
+  if (!preset) return id;
+  return locale.value === 'en-US' ? preset.nameEn : preset.nameZh;
+}
+
+function toggleSavePresetMode(): void {
+  savePresetMode.value = !savePresetMode.value;
+}
+
+function handlePresetPointerDown(id: MemoryPresetId): void {
+  longPressTriggered = false;
+  if (typeof window === 'undefined') return;
+  longPressTimer = window.setTimeout(async () => {
+    longPressTriggered = true;
+    await instrumentStore.saveCurrentToPreset(id);
+    savePresetMode.value = false;
+    uiStore.showToast(`${msg.instrument.presetSavedToast} ${id}`, 'success', 1600);
+  }, 550);
+}
+
+function clearLongPress(): void {
+  if (longPressTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(longPressTimer);
+    longPressTimer = null;
+  }
+}
+
+async function handlePresetClick(id: MemoryPresetId): Promise<void> {
+  engineRuntime.instrument.unlockSync();
+  clearLongPress();
+  if (longPressTriggered) {
+    longPressTriggered = false;
+    return;
+  }
+  if (savePresetMode.value) {
+    await instrumentStore.saveCurrentToPreset(id);
+    savePresetMode.value = false;
+    uiStore.showToast(`${msg.instrument.presetSavedToast} ${id}`, 'success', 1600);
+    return;
+  }
+  instrumentStore.applyPreset(id);
+  uiStore.showToast(`${msg.instrument.presetAppliedToast} ${id}`, 'info', 1400);
+}
+
+function stepOctave(delta: number): void {
+  const next = Math.max(-2, Math.min(2, deviceStore.keyboardOctaveShift + delta));
+  deviceStore.setOctaveShift(next);
+  void libraryStore.updateSettings({ keyboardOctaveShift: next });
+}
+
+function handleSelectPrimaryInstrument(id: InstrumentId): void {
+  engineRuntime.instrument.unlockSync();
+  instrumentStore.selectPrimaryInstrument(id, true);
+}
+
+function handleToggleRecord(trackId: 1 | 2): void {
+  engineRuntime.instrument.unlockSync();
+  if (instrumentStore.recordingTrackId === trackId) {
+    instrumentStore.stopTrackRecord();
+  } else {
+    instrumentStore.startTrackRecord(trackId);
+  }
+}
+
+async function handleSaveArchive(): Promise<void> {
+  if (savingToArchive.value) return;
+  if (!hasAnyTrackAudio.value) {
+    uiStore.showToast(msg.instrument.archiveEmptyWarn, 'warning');
+    return;
+  }
+  savingToArchive.value = true;
+  try {
+    const title = archiveTitleInput.value.trim() || msg.instrument.freestyleTitleDefault;
+    const ok = await instrumentStore.saveRecordingToArchive(title);
+    if (ok) {
+      archiveTitleInput.value = '';
+      uiStore.showToast(msg.instrument.archiveSavedToast, 'success', 2200);
+    } else {
+      uiStore.showToast(msg.instrument.archiveEmptyWarn, 'warning');
+    }
+  } finally {
+    savingToArchive.value = false;
+  }
+}
+
+async function scrollToFocusSectionIfRequested(): Promise<void> {
+  if (route.query.focus === 'recorder') {
+    await nextTick();
+    dualTrackSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+watch(
+  () => route.query.focus,
+  () => {
+    void scrollToFocusSectionIfRequested();
+  }
+);
+
+onMounted(async () => {
+  await instrumentStore.init();
+  deviceStore.initDrivers(libraryStore.settings.keyboardOctaveShift);
+  instrumentStore.enterInstrumentConsole();
+  await scrollToFocusSectionIfRequested();
+});
+
+onBeforeUnmount(() => {
+  clearLongPress();
+  instrumentStore.leaveInstrumentConsole();
+});
+</script>
+
+<template>
+  <div class="w-full lg:w-[88%] xl:w-[82%] 2xl:w-[76%] lg:max-w-[1800px] mx-auto px-3.5 lg:px-6 xl:px-8 py-3.5 lg:py-2 space-y-3.5 lg:space-y-2">
+    <!-- 1. 顶部标题与真采样状态胶囊 + 桌面快捷去练琴 -->
+    <div class="px-1 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 lg:gap-4">
+      <div class="space-y-0.5 min-w-0">
+        <div class="flex items-center gap-2.5 lg:gap-3">
+          <h1 class="text-[18px] lg:font-display lg:text-[24px] font-bold tracking-tight text-[var(--text-main)] truncate">
+            {{ msg.instrument.pageTitle }}
+          </h1>
+          <span
+            class="px-2.5 py-1 lg:px-3 lg:py-1 rounded-full text-[11px] lg:text-[12.5px] font-semibold shrink-0 tabular-nums"
+            :style="statusBadge.style"
+          >
+            {{ statusBadge.text }}
+          </span>
+        </div>
+        <p class="text-xs lg:text-[13.5px] text-[var(--text-body)]">
+          {{ msg.instrument.pageSubtitle }}
+        </p>
+      </div>
+
+      <!-- 快捷联动入口（桌面端右置） -->
+      <button
+        type="button"
+        class="w-full lg:w-auto lg:min-w-[290px] rounded-2xl px-3.5 py-2.5 lg:px-4 lg:py-2 flex items-center justify-between gap-3 text-left press-feedback"
+        :style="{
+          backgroundColor: 'var(--brand-soft)',
+          color: 'var(--brand-ink)',
+        }"
+        @click="router.push('/practice')"
+      >
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <Play class="w-3.5 h-3.5 lg:w-4 lg:h-4 fill-current shrink-0" />
+          <span class="text-xs lg:text-[14px] font-semibold leading-snug tabular-nums truncate">
+            {{ activeStudioSummary }}
+          </span>
+        </div>
+        <span class="inline-flex items-center gap-1 text-xs lg:text-[14px] font-bold shrink-0">
+          <span>{{ msg.instrument.goPracticeBtn }}</span>
+          <ArrowRight class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+        </span>
+      </button>
+    </div>
+
+    <!-- 桌面双栏声学工作台（移动端保持 M1-M4 → 音色/混响 → Layer/Split → 双轨录音；桌面 7:5 紧凑配比让 88 键全宽键盘整排清晰可见） -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-3.5 lg:items-start">
+      <!-- 左栏（桌面 7 栏）：2. M1-M4 记忆预设 + 3. 6 大乐器音色库 + 4. 混响与音色性格 -->
+      <div class="lg:col-span-7 space-y-3.5 lg:space-y-2">
+      <section class="piano-card p-3.5 lg:p-2.5 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs lg:text-[14px] font-semibold text-[var(--text-body)] truncate">
+            {{ msg.instrument.presetsTitle }}
+          </span>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 h-9 px-3 lg:h-8 lg:px-3 rounded-full text-[12px] lg:text-[13px] font-semibold shrink-0 press-feedback"
+            :style="
+              savePresetMode
+                ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                : { backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }
+            "
+            @click="toggleSavePresetMode"
+          >
+            <BookmarkPlus class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+            <span>{{ savePresetMode ? msg.instrument.savePresetPickHint : msg.instrument.savePresetBtn }}</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-4 gap-1.5 lg:gap-2">
+          <button
+            v-for="preset in instrumentStore.presets"
+            :key="preset.id"
+            type="button"
+            class="rounded-xl px-1.5 py-2 lg:py-2.5 text-center transition-colors press-feedback"
+            :style="
+              savePresetMode
+                ? {
+                    backgroundColor: 'var(--brand-soft)',
+                    color: 'var(--brand-ink)',
+                    boxShadow: 'inset 0 0 0 1px var(--brand-primary)',
+                  }
+                : instrumentStore.activePresetId === preset.id
+                  ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                  : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }
+            "
+            @pointerdown="handlePresetPointerDown(preset.id)"
+            @pointerleave="clearLongPress"
+            @pointercancel="clearLongPress"
+            @click="handlePresetClick(preset.id)"
+          >
+            <div class="text-xs lg:text-[14px] font-bold tabular-nums leading-none">{{ preset.id }}</div>
+            <div
+              class="text-[11px] lg:text-[12.5px] truncate mt-1 leading-tight"
+              :class="
+                instrumentStore.activePresetId === preset.id && !savePresetMode
+                  ? 'text-white font-medium'
+                  : 'text-[var(--text-muted)]'
+              "
+            >
+              {{ getPresetTitle(preset.id) }}
+            </div>
+          </button>
+        </div>
+      </section>
+
+    <!-- 3. 2×3 乐器音色网格 -->
+    <section class="piano-card p-3.5 lg:p-2.5 space-y-1.5">
+      <div class="text-xs lg:text-[14px] font-semibold text-[var(--text-body)]">
+        {{ msg.instrument.timbreGridTitle }}
+      </div>
+
+      <div class="grid grid-cols-2 lg:grid-cols-3 gap-2">
+        <button
+          v-for="entry in INSTRUMENT_CATALOG"
+          :key="entry.id"
+          type="button"
+          class="rounded-2xl p-2.5 lg:p-2 flex items-center gap-2.5 text-left transition-all press-feedback"
+          :style="
+            instrumentStore.routing.primaryInstrument === entry.id
+              ? {
+                  backgroundColor: 'var(--brand-soft)',
+                  color: 'var(--brand-ink)',
+                  boxShadow: 'inset 0 0 0 1.5px var(--brand-primary)',
+                }
+              : {
+                  backgroundColor: 'var(--bg-subtle)',
+                  color: 'var(--text-main)',
+                }
+          "
+          @click="handleSelectPrimaryInstrument(entry.id)"
+        >
+          <div
+            class="w-9 h-9 lg:w-10 lg:h-10 rounded-xl flex items-center justify-center shrink-0"
+            :style="
+              instrumentStore.routing.primaryInstrument === entry.id
+                ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                : { backgroundColor: 'var(--bg-card)', color: 'var(--brand-ink)' }
+            "
+          >
+            <component :is="timbreIcons[entry.id]" class="w-4 h-4 lg:w-[18px] lg:h-[18px]" />
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[13px] lg:text-[15px] font-semibold truncate">
+              {{ msg.instrument.timbreNames[entry.id] }}
+            </div>
+            <div class="text-[11px] lg:text-[13px] text-[var(--text-body)] truncate mt-0.5">
+              {{ msg.instrument.timbreSubtitles[entry.id] }}
+            </div>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- 4. 音乐厅空间混响 & 钢琴性格卡片 -->
+    <section class="piano-card p-3.5 lg:p-2.5 space-y-2">
+      <!-- 4.1 5 档空间混响 -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 lg:gap-2 min-w-0">
+            <Waves class="w-4 h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
+            <span class="text-[14px] lg:text-[15px] font-semibold text-[var(--text-main)] truncate">
+              {{ msg.instrument.reverbTitle }}
+            </span>
+          </div>
+          <span class="text-xs lg:text-[13.5px] font-semibold tabular-nums text-[var(--brand-ink)] shrink-0">
+            {{ Math.round(instrumentStore.reverbWet * 100) }}%
+          </span>
+        </div>
+
+        <div class="grid grid-cols-5 gap-1 lg:gap-1.5">
+          <button
+            v-for="rp in REVERB_PRESETS"
+            :key="rp.id"
+            type="button"
+            class="min-h-[36px] lg:min-h-[34px] py-1 px-1 lg:px-2 rounded-xl text-[11.5px] lg:text-[13px] font-semibold leading-[1.15] flex items-center justify-center text-center transition-colors press-feedback"
+            :style="
+              instrumentStore.reverbPreset === rp.id
+                ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }
+            "
+            @click="instrumentStore.setReverbPreset(rp.id)"
+          >
+            {{ msg.instrument.reverbPresets[rp.id] }}
+          </button>
+        </div>
+
+        <div class="space-y-1">
+          <div class="flex items-center justify-between text-[11px] lg:text-[13.5px] text-[var(--text-muted)]">
+            <span>{{ msg.instrument.reverbWetLabel }}</span>
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="0.8"
+            step="0.02"
+            :value="instrumentStore.reverbWet"
+            :aria-label="msg.instrument.reverbWetLabel"
+            class="w-full studio-slider"
+            :style="{
+              background: `linear-gradient(90deg, var(--brand-primary) ${Math.round((instrumentStore.reverbWet / 0.8) * 100)}%, var(--bg-subtle) ${Math.round((instrumentStore.reverbWet / 0.8) * 100)}%)`,
+            }"
+            @input="
+              instrumentStore.setReverbWet(Number(($event.target as HTMLInputElement).value))
+            "
+          />
+        </div>
+      </div>
+
+      <!-- 4.1.5 钢琴音色性格 3 档调音（温润 / 均衡 / 明亮） -->
+      <div
+        class="pt-2.5 lg:pt-3 border-t space-y-2"
+        :style="{ borderColor: 'var(--border-card)' }"
+      >
+        <div class="text-[12px] lg:text-[15px] font-semibold text-[var(--text-main)]">
+          {{ msg.instrument.toneProfileTitle }}
+        </div>
+        <SegmentedControl
+          :model-value="instrumentStore.toneProfile"
+          :options="toneProfileOptions"
+          size="sm"
+          @update:model-value="
+            engineRuntime.instrument.unlockSync();
+            instrumentStore.setToneProfile($event as PianoToneProfile);
+          "
+        />
+      </div>
+    </section>
+      </div>
+
+    <!-- 右栏（桌面 5 栏）：Layer/Split 高级音色路由独立卡 + 5. 双轨自由录音台（自然紧凑排布，杜绝底部 160px 空洞） -->
+    <div class="lg:col-span-5 flex flex-col gap-3.5 lg:gap-2.5">
+    <section class="piano-card p-3.5 lg:p-3 space-y-2.5">
+      <!-- 4.2 双音色叠加 Layer -->
+      <div class="space-y-2.5 lg:space-y-3">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-start gap-2 min-w-0 flex-1">
+            <Layers class="w-4 h-4 lg:w-[18px] lg:h-[18px] shrink-0 mt-0.5" :style="{ color: 'var(--brand-ink)' }" />
+            <div class="min-w-0 flex-1">
+              <div class="text-[13px] lg:text-[15px] font-semibold text-[var(--text-main)]">
+                {{ msg.instrument.layerTitle }}
+              </div>
+              <div class="text-[11px] lg:text-[13.5px] text-[var(--text-body)] leading-snug">
+                {{ msg.instrument.layerDesc }}
+              </div>
+            </div>
+          </div>
+          <ToggleSwitch
+            :model-value="instrumentStore.routing.layerEnabled"
+            @update:model-value="instrumentStore.setLayerEnabled($event)"
+          />
+        </div>
+
+        <div v-if="instrumentStore.routing.layerEnabled" class="space-y-2.5 pt-1">
+          <div class="text-[11px] lg:text-[13.5px] font-medium text-[var(--text-muted)]">
+            {{ msg.instrument.layerTimbreLabel }}
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 lg:gap-2">
+            <button
+              v-for="entry in INSTRUMENT_CATALOG"
+              :key="entry.id"
+              type="button"
+              :disabled="entry.id === instrumentStore.routing.primaryInstrument"
+              class="h-8 lg:h-10 px-1.5 lg:px-2.5 rounded-xl text-xs lg:text-[13.5px] font-semibold truncate text-center disabled:opacity-35 press-feedback"
+              :style="
+                instrumentStore.routing.layerInstrument === entry.id
+                  ? { backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)', boxShadow: 'inset 0 0 0 1px var(--brand-primary)' }
+                  : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }
+              "
+              @click="instrumentStore.setLayerInstrument(entry.id)"
+            >
+              {{ msg.instrument.timbreNames[entry.id] }}
+            </button>
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-[11px] lg:text-[13.5px] text-[var(--text-muted)]">
+              <span>{{ msg.instrument.layerMixLabel }}</span>
+              <span class="tabular-nums">{{ Math.round(instrumentStore.routing.layerMix * 100) }}%</span>
+            </div>
+            <input
+              type="range"
+              min="0.1"
+              max="1"
+              step="0.05"
+              :value="instrumentStore.routing.layerMix"
+              :aria-label="msg.instrument.layerMixLabel"
+              class="w-full studio-slider"
+              :style="{
+                background: `linear-gradient(90deg, var(--brand-primary) ${Math.round(instrumentStore.routing.layerMix * 100)}%, var(--bg-subtle) ${Math.round(instrumentStore.routing.layerMix * 100)}%)`,
+              }"
+              @input="
+                instrumentStore.setLayerMix(Number(($event.target as HTMLInputElement).value))
+              "
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- 4.3 键盘分离 Split -->
+      <div
+        class="pt-3 lg:pt-4 border-t space-y-2.5 lg:space-y-3"
+        :style="{ borderColor: 'var(--border-card)' }"
+      >
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-start gap-2 min-w-0 flex-1">
+            <Split class="w-4 h-4 lg:w-[18px] lg:h-[18px] shrink-0 mt-0.5" :style="{ color: 'var(--brand-ink)' }" />
+            <div class="min-w-0 flex-1">
+              <div class="text-[13px] lg:text-[15px] font-semibold text-[var(--text-main)]">
+                {{ msg.instrument.splitTitle }}
+              </div>
+              <div class="text-[11px] lg:text-[13.5px] text-[var(--text-body)] leading-snug">
+                {{ msg.instrument.splitDesc }}
+              </div>
+            </div>
+          </div>
+          <ToggleSwitch
+            :model-value="instrumentStore.routing.splitEnabled"
+            @update:model-value="instrumentStore.setSplitEnabled($event)"
+          />
+        </div>
+
+        <div v-if="instrumentStore.routing.splitEnabled" class="space-y-2.5 pt-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] lg:text-[13.5px] font-medium text-[var(--text-muted)]">
+              {{ msg.instrument.splitPointLabel }}
+            </span>
+            <div class="flex items-center gap-1 lg:gap-1.5">
+              <button
+                v-for="midi in splitPointPresets"
+                :key="midi"
+                type="button"
+                class="h-9 px-2.5 lg:px-3 rounded-lg text-[11px] lg:text-[13px] font-semibold tabular-nums press-feedback focus-ring"
+                :style="
+                  instrumentStore.routing.splitPointMidi === midi
+                    ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                    : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }
+                "
+                @click="instrumentStore.setSplitPointMidi(midi)"
+              >
+                {{ midiToPitchName(midi) }}
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <div class="text-[11px] lg:text-[13.5px] font-medium text-[var(--text-muted)]">
+              {{ msg.instrument.leftTimbreLabel }}
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 lg:gap-2">
+              <button
+                v-for="entry in INSTRUMENT_CATALOG"
+                :key="entry.id"
+                type="button"
+                class="h-8 lg:h-10 px-1.5 lg:px-2.5 rounded-xl text-xs lg:text-[13.5px] font-semibold truncate text-center press-feedback"
+                :style="
+                  instrumentStore.routing.leftInstrument === entry.id
+                    ? { backgroundColor: 'var(--color-lh-bg)', color: 'var(--color-lh)', boxShadow: 'inset 0 0 0 1px var(--color-lh)' }
+                    : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }
+                "
+                @click="instrumentStore.setLeftInstrument(entry.id)"
+              >
+                {{ msg.instrument.timbreNames[entry.id] }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 双轨自由录音控制台 -->
+    <section
+      id="dual-track-section"
+      ref="dualTrackSectionRef"
+      class="piano-card p-3.5 lg:p-3 flex flex-col gap-3"
+    >
+      <div class="space-y-3 lg:space-y-3.5">
+        <div>
+          <h2 class="text-[14px] lg:text-[17px] font-semibold text-[var(--text-main)]">
+            {{ msg.instrument.recorderTitle }}
+          </h2>
+          <p class="text-[11px] lg:text-[13.5px] text-[var(--text-body)] mt-0.5">
+            {{ msg.instrument.recorderSubtitle }}
+          </p>
+        </div>
+
+        <div
+          v-if="instrumentStore.recordingTrackId === 2 && instrumentStore.track1.noteCount > 0 && !instrumentStore.track1.muted"
+          class="rounded-xl px-3 py-2 text-xs lg:text-[13.5px] font-semibold"
+          :style="{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }"
+        >
+          {{ msg.instrument.overdubHint }}
+        </div>
+
+        <!-- Track 1 / Track 2 状态槽 -->
+        <div class="space-y-2 lg:space-y-2.5">
+          <div
+            v-for="tItem in [
+              { id: 1 as const, label: msg.instrument.track1Label, data: instrumentStore.track1 },
+              { id: 2 as const, label: msg.instrument.track2Label, data: instrumentStore.track2 },
+            ]"
+            :key="tItem.id"
+            class="rounded-2xl px-3 py-2.5 lg:px-3.5 lg:py-3 flex items-center justify-between gap-2"
+            :style="
+              instrumentStore.recordingTrackId === tItem.id
+                ? { backgroundColor: 'var(--color-wrong-bg)', boxShadow: 'inset 0 0 0 1px var(--color-wrong)' }
+                : { backgroundColor: 'var(--bg-subtle)' }
+            "
+          >
+            <div class="min-w-0 flex-1">
+              <div class="text-xs lg:text-[14.5px] font-semibold text-[var(--text-main)] truncate">
+                {{ tItem.label }}
+              </div>
+              <div class="text-[11px] lg:text-[13px] text-[var(--text-muted)] tabular-nums mt-0.5">
+                <template v-if="tItem.data.noteCount > 0 || instrumentStore.recordingTrackId === tItem.id">
+                  {{ formatTrackDuration(tItem.data.durationMs) }} · {{ tItem.data.noteCount }} {{ msg.instrument.notesCountSuffix }}
+                  · {{ msg.instrument.timbreNames[tItem.data.instrument] }}
+                </template>
+                <template v-else>{{ msg.instrument.trackEmpty }}</template>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1 lg:gap-1.5 shrink-0">
+              <button
+                type="button"
+                class="w-8 h-8 lg:w-9 lg:h-9 rounded-xl flex items-center justify-center press-feedback"
+                :style="{
+                  backgroundColor: 'var(--bg-card)',
+                  color: tItem.data.muted ? 'var(--text-muted)' : 'var(--text-main)',
+                }"
+                :aria-label="tItem.data.muted ? msg.instrument.unmuteTrackAria : msg.instrument.muteTrackAria"
+                @click="instrumentStore.toggleTrackMute(tItem.id)"
+              >
+                <VolumeX v-if="tItem.data.muted" class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+                <Volume2 v-else class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+              </button>
+
+              <button
+                v-if="tItem.data.noteCount > 0"
+                type="button"
+                class="w-8 h-8 lg:w-9 lg:h-9 rounded-xl flex items-center justify-center press-feedback text-[var(--text-muted)] hover:text-rose-600"
+                :style="{ backgroundColor: 'var(--bg-card)' }"
+                :aria-label="msg.common.clear"
+                @click="instrumentStore.clearTrack(tItem.id)"
+              >
+                <Trash2 class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+              </button>
+
+              <button
+                type="button"
+                class="h-8 px-2.5 lg:h-10 lg:px-4 rounded-xl text-xs lg:text-[14px] font-semibold inline-flex items-center gap-1 press-feedback"
+                :style="
+                  instrumentStore.recordingTrackId === tItem.id
+                    ? { backgroundColor: '#DC2626', color: '#FFFFFF' }
+                    : { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                "
+                @click="handleToggleRecord(tItem.id)"
+              >
+                <Square v-if="instrumentStore.recordingTrackId === tItem.id" class="w-3 h-3 lg:w-3.5 lg:h-3.5 fill-current" />
+                <Mic v-else class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+                <span>
+                  {{
+                    instrumentStore.recordingTrackId === tItem.id
+                      ? msg.instrument.stopRecordBtn
+                      : msg.instrument.recordTrackBtn
+                  }} T{{ tItem.id }}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 回放进度条 -->
+      <div v-if="instrumentStore.isPlayingBack" class="space-y-1">
+        <div
+          class="w-full h-1.5 rounded-full overflow-hidden"
+          :style="{ backgroundColor: 'var(--bg-subtle)' }"
+        >
+          <div
+            class="h-full rounded-full transition-all duration-75"
+            :style="{
+              width: `${Math.min(100, (instrumentStore.playbackProgressMs / Math.max(1, instrumentStore.playbackDurationMs)) * 100)}%`,
+              backgroundColor: 'var(--brand-primary)',
+            }"
+          />
+        </div>
+      </div>
+
+      <!-- 作品命名框 + 合轨试听 + 存入档案 -->
+      <div class="space-y-2.5 pt-0.5">
+        <input
+          v-if="hasAnyTrackAudio"
+          v-model="archiveTitleInput"
+          type="text"
+          :aria-label="msg.instrument.freestyleTitleDefault"
+          :placeholder="msg.instrument.freestyleTitleDefault"
+          class="w-full h-10 lg:h-11 rounded-xl px-3 text-[16px] font-medium border focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]/35"
+          :style="{
+            backgroundColor: 'var(--bg-subtle)',
+            borderColor: 'var(--border-strong)',
+            color: 'var(--text-main)',
+          }"
+        />
+
+        <div class="flex items-center gap-2 lg:gap-2.5">
+          <button
+            type="button"
+            :disabled="!hasAnyTrackAudio"
+            class="flex-1 h-10 lg:h-11 rounded-2xl text-xs lg:text-[14.5px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 press-feedback"
+            :style="
+              instrumentStore.isPlayingBack
+                ? { backgroundColor: '#DC2626', color: '#FFFFFF' }
+                : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }
+            "
+            @click="instrumentStore.startCombinedPlayback()"
+          >
+            <Square v-if="instrumentStore.isPlayingBack" class="w-3.5 h-3.5 lg:w-4 lg:h-4 fill-current" />
+            <Play v-else class="w-3.5 h-3.5 lg:w-4 lg:h-4 fill-current" />
+            <span>
+              {{
+                instrumentStore.isPlayingBack
+                  ? msg.instrument.stopPlayBtn
+                  : msg.instrument.combinedPlayBtn
+              }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            :disabled="!hasAnyTrackAudio || savingToArchive"
+            class="flex-1 h-10 lg:h-11 rounded-2xl text-xs lg:text-[14.5px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-45 press-feedback"
+            :style="
+              hasAnyTrackAudio
+                ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }
+            "
+            @click="handleSaveArchive"
+          >
+            <Archive class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+            <span>{{ msg.instrument.saveArchiveBtn }}</span>
+          </button>
+        </div>
+      </div>
+    </section>
+    </div>
+    </div>
+
+    <!-- 6. 底部实时演奏键盘（手机 37 键 / 桌面 88 键宽域试音） + 八度调节 -->
+    <div class="space-y-2">
+      <div class="flex items-center justify-between px-1 text-xs lg:text-[14px]">
+        <span class="font-medium text-[var(--text-muted)]">
+          {{ msg.instrument.timbreNames[instrumentStore.routing.primaryInstrument] }}
+          <template v-if="instrumentStore.routing.layerEnabled">
+            + {{ msg.instrument.timbreNames[instrumentStore.routing.layerInstrument] }}
+          </template>
+        </span>
+        <div class="flex items-center gap-1.5 lg:gap-2">
+          <button
+            type="button"
+            data-testid="instrument-octave-down-btn"
+            class="w-10 h-10 lg:w-9 lg:h-9 rounded-xl lg:text-[15px] font-bold press-feedback focus-ring"
+            :style="{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)', boxShadow: 'var(--shadow-card)' }"
+            :aria-label="msg.instrument.octaveDownAria"
+            @click="stepOctave(-1)"
+          >
+            -
+          </button>
+          <span class="min-w-[54px] lg:min-w-[66px] text-center text-[11px] lg:text-[13.5px] font-semibold tabular-nums text-[var(--text-main)]">
+            {{ deviceStore.keyboardOctaveShift === 0 ? 'C4' : `${deviceStore.keyboardOctaveShift > 0 ? '+' : ''}${deviceStore.keyboardOctaveShift} ${msg.instrument.octaveLabel}` }}
+          </span>
+          <button
+            type="button"
+            data-testid="instrument-octave-up-btn"
+            class="w-10 h-10 lg:w-9 lg:h-9 rounded-xl lg:text-[15px] font-bold press-feedback focus-ring"
+            :style="{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)', boxShadow: 'var(--shadow-card)' }"
+            :aria-label="msg.instrument.octaveUpAria"
+            @click="stepOctave(1)"
+          >
+            +
+          </button>
+        </div>
+      </div>
+
+      <PianoKeyboard
+        mode="practice"
+        :expected-next-notes="[]"
+        :last-feedback="null"
+        :range-mode="uiStore.isDesktopLayout ? '88' : '37'"
+        :is-expanded="uiStore.isDesktopLayout"
+        :show-black-key-labels="uiStore.showBlackKeyLabels"
+        :studio-mode="true"
+        :split-enabled="instrumentStore.routing.splitEnabled"
+        :split-point-midi="instrumentStore.routing.splitPointMidi"
+        :external-active-midis="instrumentStore.activePlaybackMidis"
+      />
+    </div>
+  </div>
+</template>

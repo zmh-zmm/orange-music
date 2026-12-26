@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F6F2EA" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Orange Music" />
+    <meta
+      name="description"
+      content="Orange Music — 离线优先的免费开源智能钢琴练琴工作室：三力度真实三角钢琴本地采样、五线谱/双手简谱/60fps 瀑布流三视图、无声盲测与五维演奏分析。"
+    />
+    <meta property="og:title" content="Orange Music — 智能钢琴练琴工作室" />
+    <meta
+      property="og:description"
+      content="离线优先的免费开源智能钢琴练琴工作室：三力度真实三角钢琴本地采样、五线谱/双手简谱/60fps 瀑布流三视图、无声盲测与五维演奏分析。"
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <title>Orange Music — 智能钢琴练琴工作室</title>
+    <script>
+      try {
+        var p = localStorage.getItem('orange_music_theme_preference');
+        var d = p === 'dark' || (p === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (d) {
+          document.documentElement.dataset.theme = 'dark';
+          document.documentElement.classList.add('dark');
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', '#0E1015');
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body class="antialiased selection:bg-[#EA580C]/20 selection:text-[#EA580C]">
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

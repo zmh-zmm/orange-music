@@ -1,0 +1,620 @@
+import {
+  AUDIO_CONFIG,
+  INSTRUMENT_CATALOG,
+  LOCAL_SAMPLE_PACKS,
+  type InstrumentId,
+  type ReverbPresetId,
+} from '../../config/audio';
+import {
+  computePitchPlaybackRate,
+  computeVelocityGainAndCutoff,
+  decodeAudioBufferCompat,
+  findNearestSampleMidi,
+  resolvePercussionSlotIndex,
+} from '../audio/local-sampler';
+import {
+  computePianoReleaseSpec,
+  computePlayerStereoPan,
+} from '../audio/piano-acoustics';
+import { generateImpulseResponseData } from '../audio/reverb';
+import { midiToFrequency } from '../audio/synth';
+import { safeFetchArrayBuffer } from '../net/safe-fetch';
+import type { RecordingEvent, RecordingSession } from '../types';
+import { encodePcmToWav } from './wav-encoder';
+
+/** 单条录音离线渲染最长上限（10 分钟，防移动端内存溢出） */
+export const MAX_EXPORT_DURATION_MS = 10 * 60 * 1000;
+
+export interface AudioExportOptions {
+  sampleRate?: number;
+  signal?: AbortSignal;
+  onProgress?: (pct: number) => void;
+}
+
+interface ResolvedRenderNote {
+  midi: number;
+  velocity: number;
+  instrument: InstrumentId;
+  startSec: number;
+  releaseSec: number;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new DOMException('Export cancelled', 'AbortError');
+  }
+}
+
+function getInstrumentGainScale(id: InstrumentId): number {
+  return INSTRUMENT_CATALOG.find((c) => c.id === id)?.defaultGainScale ?? 0.9;
+}
+
+function supportsSustain(id: InstrumentId): boolean {
+  return LOCAL_SAMPLE_PACKS[id]?.supportsSustain ?? true;
+}
+
+/**
+ * 结合 CC64 延音踏板状态机，将原始录音事件解析为精确起止时间的可调度音符列表
+ */
+export function resolveRecordingNotesWithPedal(
+  session: RecordingSession,
+  maxDurationMs = MAX_EXPORT_DURATION_MS
+): { notes: ResolvedRenderNote[]; clampedDurationSec: number } {
+  const defaultInstrument: InstrumentId =
+    session.instrumentMeta?.primaryInstrument ?? 'grand_piano';
+  const rawDurationMs = Math.max(
+    400,
+    Math.min(maxDurationMs, session.durationMs || 0)
+  );
+  const clampedDurationSec = rawDurationMs / 1000;
+
+  const sorted = (session.events || [])
+    .filter((ev) => (ev.offsetMs || 0) <= maxDurationMs)
+    .map((ev, idx) => ({ ev, idx }))
+    .sort((a, b) => {
+      const dt = (a.ev.offsetMs || 0) - (b.ev.offsetMs || 0);
+      if (dt !== 0) return dt;
+      const rank = (t: RecordingEvent['type']) => (t === 'noteOff' ? 0 : t === 'cc' ? 1 : 2);
+      const rt = rank(a.ev.type) - rank(b.ev.type);
+      return rt !== 0 ? rt : a.idx - b.idx;
+    });
+
+  interface ActiveEntry {
+    midi: number;
+    velocity: number;
+    instrument: InstrumentId;
+    startSec: number;
+    held: boolean;
+    sustained: boolean;
+  }
+
+  const notes: ResolvedRenderNote[] = [];
+  // Track pedal & active notes per trackId (default 1)
+  const pedalDownByTrack = new Map<number, boolean>();
+  const activeByKey = new Map<string, ActiveEntry[]>();
+
+  const releaseEntry = (entry: ActiveEntry, atSec: number) => {
+    const safeRelease = Math.max(entry.startSec + 0.04, Math.min(clampedDurationSec, atSec));
+    notes.push({
+      midi: entry.midi,
+      velocity: entry.velocity,
+      instrument: entry.instrument,
+      startSec: entry.startSec,
+      releaseSec: safeRelease,
+    });
+  };
+
+  for (const { ev } of sorted) {
+    const tSec = Math.max(0, Math.min(clampedDurationSec, (ev.offsetMs || 0) / 1000));
+    const trackId = ev.trackId ?? 1;
+    const instrument = ev.instrument ?? defaultInstrument;
+
+    if (ev.type === 'cc' && ev.controller === 64) {
+      const isDown = (ev.value ?? 0) >= 64;
+      const wasDown = pedalDownByTrack.get(trackId) ?? false;
+      pedalDownByTrack.set(trackId, isDown);
+
+      if (wasDown && !isDown) {
+        const prefix = `${trackId}:`;
+        for (const [key, list] of activeByKey.entries()) {
+          if (!key.startsWith(prefix)) continue;
+          const remaining: ActiveEntry[] = [];
+          for (const item of list) {
+            if (item.sustained && !item.held) {
+              releaseEntry(item, tSec);
+            } else {
+              remaining.push(item);
+            }
+          }
+          if (remaining.length > 0) {
+            activeByKey.set(key, remaining);
+          } else {
+            activeByKey.delete(key);
+          }
+        }
+      }
+      continue;
+    }
+
+    if (ev.type === 'noteOn' && typeof ev.midi === 'number') {
+      const midi = Math.max(21, Math.min(108, Math.round(ev.midi)));
+      const velocity = Math.max(0, Math.min(127, Math.round(ev.velocity ?? 84)));
+      const key = `${trackId}:${instrument}:${midi}`;
+
+      if (velocity === 0) {
+        // Treat velocity-0 noteOn as noteOff
+        const list = activeByKey.get(key);
+        if (list && list.length > 0) {
+          const pedalDown = (pedalDownByTrack.get(trackId) ?? false) && supportsSustain(instrument);
+          const target = list.find((item) => item.held);
+          if (target) {
+            target.held = false;
+            if (pedalDown) {
+              target.sustained = true;
+            } else {
+              releaseEntry(target, tSec);
+              const idx = list.indexOf(target);
+              if (idx >= 0) list.splice(idx, 1);
+            }
+          }
+          if (list.length === 0) activeByKey.delete(key);
+        }
+        continue;
+      }
+
+      // Same note re-strike: close any previously sustained instance of same key
+      const existing = activeByKey.get(key);
+      if (existing && existing.length > 0) {
+        const kept: ActiveEntry[] = [];
+        for (const item of existing) {
+          if (item.sustained && !item.held) {
+            releaseEntry(item, tSec);
+          } else {
+            kept.push(item);
+          }
+        }
+        if (kept.length > 0) activeByKey.set(key, kept);
+        else activeByKey.delete(key);
+      }
+
+      const entry: ActiveEntry = {
+        midi,
+        velocity,
+        instrument,
+        startSec: tSec,
+        held: true,
+        sustained: false,
+      };
+      const bucket = activeByKey.get(key);
+      if (bucket) bucket.push(entry);
+      else activeByKey.set(key, [entry]);
+      continue;
+    }
+
+    if (ev.type === 'noteOff' && typeof ev.midi === 'number') {
+      const midi = Math.max(21, Math.min(108, Math.round(ev.midi)));
+      const key = `${trackId}:${instrument}:${midi}`;
+      const list = activeByKey.get(key);
+      if (list && list.length > 0) {
+        const pedalDown = (pedalDownByTrack.get(trackId) ?? false) && supportsSustain(instrument);
+        const target = list.find((item) => item.held);
+        if (target) {
+          target.held = false;
+          if (pedalDown) {
+            target.sustained = true;
+          } else {
+            releaseEntry(target, tSec);
+            const idx = list.indexOf(target);
+            if (idx >= 0) list.splice(idx, 1);
+          }
+        }
+        if (list.length === 0) activeByKey.delete(key);
+      }
+    }
+  }
+
+  // Close all remaining held / sustained notes at recording end
+  for (const list of activeByKey.values()) {
+    for (const item of list) {
+      releaseEntry(item, clampedDurationSec);
+    }
+  }
+
+  const maxNoteEnd = notes.reduce((acc, n) => Math.max(acc, n.releaseSec), clampedDurationSec);
+  return {
+    notes,
+    clampedDurationSec: Math.min(maxDurationMs / 1000, Math.max(clampedDurationSec, maxNoteEnd)),
+  };
+}
+
+function createOfflineNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const length = Math.max(1, Math.round(ctx.sampleRate * 0.45));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let state = 0x51a97f31;
+  for (let i = 0; i < length; i++) {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    data[i] = (state / 0xffffffff) * 2 - 1;
+  }
+  return buffer;
+}
+
+/**
+ * 离线物理谐波 / 打击乐合音兜底（用于 percussion 或任一采样加载失败场景）
+ */
+function scheduleOfflineFallbackVoice(
+  ctx: OfflineAudioContext,
+  destination: AudioNode,
+  note: ResolvedRenderNote,
+  noiseBuffer: AudioBuffer
+): void {
+  const gainScale = getInstrumentGainScale(note.instrument);
+  const { gain: velGain, cutoffHz } = computeVelocityGainAndCutoff(note.velocity, gainScale, false);
+
+  if (note.instrument === 'percussion') {
+    const slot = resolvePercussionSlotIndex(note.midi, 12);
+    const start = note.startSec;
+    const out = ctx.createGain();
+    out.connect(destination);
+
+    if (slot === 0 || slot === 4 || slot === 6 || slot === 8) {
+      // Kick / Toms
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const baseHz = slot === 0 ? 52 : slot === 4 ? 148 : slot === 6 ? 115 : 88;
+      osc.frequency.setValueAtTime(baseHz * 2.4, start);
+      osc.frequency.exponentialRampToValueAtTime(baseHz, start + 0.085);
+      out.gain.setValueAtTime(0.0001, start);
+      out.gain.linearRampToValueAtTime(Math.min(0.95, velGain * 0.9), start + 0.004);
+      out.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
+      osc.connect(out);
+      osc.start(start);
+      osc.stop(start + 0.36);
+    } else {
+      // Snare / HiHat / Cymbals
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = slot === 2 || slot === 3 ? 'highpass' : 'bandpass';
+      filter.frequency.setValueAtTime(slot === 2 || slot === 3 ? 6500 : 1850, start);
+      const decay = slot === 2 ? 0.09 : slot === 3 || slot >= 9 ? 0.36 : 0.18;
+      out.gain.setValueAtTime(0.0001, start);
+      out.gain.linearRampToValueAtTime(Math.min(0.85, velGain * 0.7), start + 0.003);
+      out.gain.exponentialRampToValueAtTime(0.0001, start + decay);
+      src.connect(filter);
+      filter.connect(out);
+      src.start(start);
+      src.stop(start + decay + 0.04);
+    }
+    return;
+  }
+
+  const freq = midiToFrequency(note.midi);
+  const start = note.startSec;
+  const relSpec = computePianoReleaseSpec(note.midi, note.instrument === 'grand_piano');
+  const releaseDur = relSpec.undamped ? 0.85 : Math.max(0.18, relSpec.releaseSec);
+  const stopAt = Math.min(ctx.length / ctx.sampleRate - 0.02, note.releaseSec + releaseDur);
+  if (stopAt <= start + 0.01) return;
+
+  const env = ctx.createGain();
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(Math.min(12000, cutoffHz), start);
+
+  const osc1 = ctx.createOscillator();
+  const osc2 = ctx.createOscillator();
+
+  if (note.instrument === 'strings') {
+    osc1.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc2.detune.value = 7;
+  } else if (note.instrument === 'organ') {
+    osc1.type = 'triangle';
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(freq * 2, start);
+  } else if (note.instrument === 'celesta') {
+    osc1.type = 'sine';
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(freq * 4, start);
+  } else if (note.instrument === 'electric_piano') {
+    osc1.type = 'sine';
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(freq * 2, start);
+  } else {
+    osc1.type = 'triangle';
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(freq * 2, start);
+  }
+  osc1.frequency.setValueAtTime(freq, start);
+
+  const subGain = ctx.createGain();
+  subGain.gain.value = note.instrument === 'celesta' ? 0.22 : 0.34;
+
+  const attack = note.instrument === 'strings' ? 0.065 : 0.006;
+  const peakAmp = Math.max(0.03, Math.min(0.45, velGain * 0.42));
+  const sustainAmp =
+    note.instrument === 'strings' || note.instrument === 'organ'
+      ? peakAmp * 0.78
+      : peakAmp * 0.48;
+
+  env.gain.setValueAtTime(0.0001, start);
+  env.gain.linearRampToValueAtTime(peakAmp, start + attack);
+  env.gain.exponentialRampToValueAtTime(
+    Math.max(0.0005, sustainAmp),
+    Math.min(note.releaseSec, start + attack + 0.45)
+  );
+  env.gain.setValueAtTime(Math.max(0.0005, sustainAmp), note.releaseSec);
+  env.gain.exponentialRampToValueAtTime(0.0001, stopAt);
+
+  osc1.connect(filter);
+  osc2.connect(subGain);
+  subGain.connect(filter);
+  filter.connect(env);
+
+  if (typeof ctx.createStereoPanner === 'function') {
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(computePlayerStereoPan(note.midi), start);
+    env.connect(panner);
+    panner.connect(destination);
+  } else {
+    env.connect(destination);
+  }
+
+  osc1.start(start);
+  osc2.start(start);
+  osc1.stop(stopAt + 0.02);
+  osc2.stop(stopAt + 0.02);
+}
+
+/**
+ * 基于 OfflineAudioContext 离线高保真渲染单条录音为立体声 AudioBuffer
+ * - 可被 WAV 导出与瀑布流视频导出直接复用
+ * - 还原本地采样、CC64 延音踏板、立体声场、算法卷积混响与防破音母带压限
+ */
+export async function renderRecordingToAudioBuffer(
+  session: RecordingSession,
+  options: AudioExportOptions = {}
+): Promise<AudioBuffer> {
+  const { sampleRate = 44100, signal, onProgress } = options;
+  throwIfAborted(signal);
+
+  const OfflineCtx =
+    typeof OfflineAudioContext !== 'undefined'
+      ? OfflineAudioContext
+      : (globalThis as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext })
+          .webkitOfflineAudioContext;
+
+  if (!OfflineCtx) {
+    throw new Error('OfflineAudioContext is not supported in this browser');
+  }
+
+  const { notes, clampedDurationSec } = resolveRecordingNotesWithPedal(session);
+  const tailSec = 2.4;
+  const totalSec = Math.max(1.2, clampedDurationSec + tailSec);
+  const totalFrames = Math.ceil(totalSec * sampleRate);
+
+  const offlineCtx = new OfflineCtx(2, totalFrames, sampleRate);
+  onProgress?.(5);
+
+  // 1. Collect exact minimal local sample points needed for pitched instruments
+  const sampleTasks: Array<{ instrument: InstrumentId; midi: number; url: string }> = [];
+  const taskKeys = new Set<string>();
+  const baseUrl = AUDIO_CONFIG.samplesBaseUrl.endsWith('/')
+    ? AUDIO_CONFIG.samplesBaseUrl
+    : `${AUDIO_CONFIG.samplesBaseUrl}/`;
+
+  for (const note of notes) {
+    const pack = LOCAL_SAMPLE_PACKS[note.instrument];
+    if (!pack || pack.mode !== 'pitched' || !pack.notes) continue;
+    const availMidis = Object.keys(pack.notes)
+      .map(Number)
+      .sort((a, b) => a - b);
+    const nearest = findNearestSampleMidi(note.midi, availMidis);
+    if (nearest === null) continue;
+    const file = pack.notes[nearest];
+    if (!file) continue;
+    const key = `${note.instrument}:${nearest}`;
+    if (taskKeys.has(key)) continue;
+    taskKeys.add(key);
+    sampleTasks.push({
+      instrument: note.instrument,
+      midi: nearest,
+      url: `${baseUrl}${pack.id}/${file}`,
+    });
+  }
+
+  // 2. Fetch & decode needed samples concurrently (concurrency = 4)
+  const decodedSamples = new Map<string, AudioBuffer>();
+  const availableByInstrument = new Map<InstrumentId, number[]>();
+  let completedTasks = 0;
+  let cursor = 0;
+
+  const worker = async () => {
+    while (cursor < sampleTasks.length) {
+      throwIfAborted(signal);
+      const task = sampleTasks[cursor++];
+      try {
+        const arr = await safeFetchArrayBuffer(task.url, {
+          timeoutMs: AUDIO_CONFIG.loadTimeoutMs,
+          signal,
+        });
+        throwIfAborted(signal);
+        const buf = await decodeAudioBufferCompat(
+          offlineCtx as unknown as AudioContext,
+          arr
+        );
+        decodedSamples.set(`${task.instrument}:${task.midi}`, buf);
+        const list = availableByInstrument.get(task.instrument) ?? [];
+        list.push(task.midi);
+        availableByInstrument.set(task.instrument, list);
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        // Seamless fallback to offline synth if a sample is unavailable
+      } finally {
+        completedTasks += 1;
+        const pct = 5 + Math.round((completedTasks / Math.max(1, sampleTasks.length)) * 50);
+        onProgress?.(pct);
+      }
+    }
+  };
+
+  if (sampleTasks.length > 0) {
+    const workerCount = Math.min(4, sampleTasks.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  } else {
+    onProgress?.(55);
+  }
+  throwIfAborted(signal);
+
+  for (const list of availableByInstrument.values()) {
+    list.sort((a, b) => a - b);
+  }
+
+  // 3. Build offline audio bus: Instrument Mix -> Parallel Dry/Wet Algorithmic Reverb -> Compressor -> Destination
+  const busInput = offlineCtx.createGain();
+  busInput.gain.value = 0.92;
+
+  const compressor = offlineCtx.createDynamicsCompressor();
+  compressor.threshold.setValueAtTime(-10, 0);
+  compressor.knee.setValueAtTime(16, 0);
+  compressor.ratio.setValueAtTime(3.2, 0);
+  compressor.attack.setValueAtTime(0.004, 0);
+  compressor.release.setValueAtTime(0.18, 0);
+  compressor.connect(offlineCtx.destination);
+
+  const reverbPreset: ReverbPresetId = session.instrumentMeta?.reverbPreset ?? 'studio';
+  const reverbWet = Math.max(
+    0,
+    Math.min(0.8, session.instrumentMeta?.reverbWet ?? (reverbPreset === 'dry' ? 0 : 0.22))
+  );
+
+  const dryGain = offlineCtx.createGain();
+  const isDry = reverbPreset === 'dry' || reverbWet <= 0.005;
+  dryGain.gain.setValueAtTime(isDry ? 1 : 1 - reverbWet * 0.28, 0);
+  busInput.connect(dryGain);
+  dryGain.connect(compressor);
+
+  if (!isDry) {
+    const irData = generateImpulseResponseData(sampleRate, reverbPreset);
+    if (irData) {
+      const irBuf = offlineCtx.createBuffer(2, irData.left.length, irData.sampleRate);
+      irBuf.copyToChannel(irData.left, 0);
+      irBuf.copyToChannel(irData.right, 1);
+
+      const convolver = offlineCtx.createConvolver();
+      convolver.buffer = irBuf;
+
+      const hpf = offlineCtx.createBiquadFilter();
+      hpf.type = 'highpass';
+      hpf.frequency.setValueAtTime(135, 0);
+      hpf.Q.value = 0.7;
+
+      const lpf = offlineCtx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.setValueAtTime(5200, 0);
+      lpf.Q.value = 0.6;
+
+      const wetGain = offlineCtx.createGain();
+      wetGain.gain.setValueAtTime(reverbWet * 0.92, 0);
+
+      busInput.connect(convolver);
+      convolver.connect(hpf);
+      hpf.connect(lpf);
+      lpf.connect(wetGain);
+      wetGain.connect(compressor);
+    }
+  }
+
+  // 4. Schedule all resolved notes
+  const noiseBuffer = createOfflineNoiseBuffer(offlineCtx);
+  const maxAudioEnd = totalSec - 0.02;
+
+  for (let i = 0; i < notes.length; i++) {
+    const note = notes[i];
+    const availMidis = availableByInstrument.get(note.instrument);
+    const nearest = availMidis ? findNearestSampleMidi(note.midi, availMidis) : null;
+    const sampleBuf = nearest !== null ? decodedSamples.get(`${note.instrument}:${nearest}`) : null;
+
+    if (!sampleBuf || nearest === null) {
+      scheduleOfflineFallbackVoice(offlineCtx, busInput, note, noiseBuffer);
+      continue;
+    }
+
+    const src = offlineCtx.createBufferSource();
+    src.buffer = sampleBuf;
+    const playbackRate = computePitchPlaybackRate(note.midi, nearest);
+    src.playbackRate.setValueAtTime(playbackRate, note.startSec);
+
+    const gainScale = getInstrumentGainScale(note.instrument);
+    const { gain: velGain, cutoffHz } = computeVelocityGainAndCutoff(
+      note.velocity,
+      gainScale,
+      false
+    );
+
+    const filter = offlineCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(cutoffHz, note.startSec);
+
+    const env = offlineCtx.createGain();
+    env.gain.setValueAtTime(0.0001, note.startSec);
+    env.gain.linearRampToValueAtTime(velGain, note.startSec + 0.005);
+
+    const relSpec = computePianoReleaseSpec(note.midi, note.instrument === 'grand_piano');
+    const naturalEnd = note.startSec + sampleBuf.duration / Math.max(0.1, playbackRate);
+
+    if (relSpec.undamped) {
+      const fadeEnd = Math.min(maxAudioEnd, naturalEnd);
+      const fadeStart = Math.max(note.releaseSec, fadeEnd - 0.25);
+      if (fadeEnd > fadeStart) {
+        env.gain.setValueAtTime(velGain, fadeStart);
+        env.gain.exponentialRampToValueAtTime(0.0001, fadeEnd);
+      }
+      src.start(note.startSec);
+      src.stop(Math.min(maxAudioEnd, fadeEnd + 0.02));
+    } else {
+      const releaseDur = Math.max(0.14, relSpec.releaseSec);
+      const releaseEnd = Math.min(maxAudioEnd, note.releaseSec + releaseDur);
+      env.gain.setValueAtTime(velGain, note.releaseSec);
+      env.gain.exponentialRampToValueAtTime(0.0001, Math.max(note.releaseSec + 0.02, releaseEnd));
+      src.start(note.startSec);
+      src.stop(Math.min(maxAudioEnd, releaseEnd + 0.03));
+    }
+
+    src.connect(filter);
+    filter.connect(env);
+
+    if (typeof offlineCtx.createStereoPanner === 'function') {
+      const panner = offlineCtx.createStereoPanner();
+      panner.pan.setValueAtTime(computePlayerStereoPan(note.midi), note.startSec);
+      env.connect(panner);
+      panner.connect(busInput);
+    } else {
+      env.connect(busInput);
+    }
+  }
+
+  onProgress?.(72);
+  throwIfAborted(signal);
+
+  const rendered = await offlineCtx.startRendering();
+  throwIfAborted(signal);
+  onProgress?.(100);
+  return rendered;
+}
+
+/**
+ * 将单条录音离线渲染并封装为标准无损 16-bit 立体声 WAV Blob
+ */
+export async function exportRecordingToWavBlob(
+  session: RecordingSession,
+  options: AudioExportOptions = {}
+): Promise<Blob> {
+  const buffer = await renderRecordingToAudioBuffer(session, options);
+  const left = buffer.getChannelData(0);
+  const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
+  const wavBytes = encodePcmToWav(left, right, buffer.sampleRate);
+  const copy = new Uint8Array(wavBytes.byteLength);
+  copy.set(wavBytes);
+  return new Blob([copy.buffer], { type: 'audio/wav' });
+}

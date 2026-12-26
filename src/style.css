@@ -1,0 +1,658 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  --font-display: 'Newsreader Variable', 'Newsreader', 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --font-serif: 'Newsreader Variable', 'Newsreader', 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  :root,
+  [data-theme="light"] {
+    color-scheme: light;
+    --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+    --spring-snap: 230ms cubic-bezier(0.28, 1.15, 0.42, 1);
+    --spring-pop: 350ms cubic-bezier(0.34, 1.48, 0.52, 1);
+    --spring-glide: 460ms cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-exit: 170ms cubic-bezier(0.4, 0, 1, 1);
+
+    /* 外层桌面温润环境渐变 */
+    --bg-outer-from: #ede5d8;
+    --bg-outer-via: #f5f0e7;
+    --bg-outer-to: #e7ddd0;
+
+    /* 手机壳内部表面层级（温润象牙纸 + 赤陶暖橙 · 声学工作室质感） */
+    --bg-shell: #f6f2ea;
+    --bg-card: #ffffff;
+    --bg-subtle: #ede7dc;
+    --bg-elevated: #e3dbce;
+    --bg-header: rgba(246, 242, 234, 0.94);
+    --bg-tabbar: rgba(255, 255, 255, 0.96);
+    --segment-thumb: #ffffff;
+    --segment-thumb-shadow: 0 2px 6px rgba(28, 25, 23, 0.08);
+
+    /* 表面分层优先靠色温与柔和投影，仅保留极克制的细分割线 */
+    --border-card: rgba(28, 25, 23, 0.07);
+    --border-strong: rgba(28, 25, 23, 0.14);
+    --shadow-card: 0 3px 14px -3px rgba(28, 25, 23, 0.06), 0 1px 2px rgba(28, 25, 23, 0.04);
+    --shadow-phone: 0 28px 68px -16px rgba(28, 25, 23, 0.24), 0 0 0 1px rgba(28, 25, 23, 0.08);
+
+    /* 高对比文字层级（全站小字 >= 4.5:1） */
+    --text-main: #1c1917;
+    --text-body: #3f3a36;
+    --text-muted: #57534e;
+
+    /* 品牌赤陶暖橙：填充用 #C2410C (白字 5.18:1)，浅底墨色用 #9A3412 (7.1:1) */
+    --brand-primary: #c2410c;
+    --brand-ink: #9a3412;
+    --brand-soft: #ffedd5;
+    --brand-focus: #c2410c;
+    --brand-line: #ea580c;
+    --brand-grad-from: #c2410c;
+    --brand-grad-to: #9a3412;
+
+    /* 语义色（浅底文字全部 >= 5.2:1） */
+    --color-correct: #166534;
+    --color-correct-bg: #dcfce7;
+    --color-wrong: #991b1b;
+    --color-wrong-bg: #fee2e2;
+    --color-lh: #075985;
+    --color-lh-bg: #e0f2fe;
+    --color-rh: #9a3412;
+    --color-rh-bg: #ffedd5;
+
+    /* 纸感五线谱（明显区别于纯白抬升卡片，呈现真实象牙谱纸质感） */
+    --paper-bg: #faf6ee;
+    --paper-header: #f3ede0;
+    --paper-border: #e5dccb;
+
+    /* 五线谱奔跑火柴人动效令牌（浅色象牙画布） */
+    --runner-ink: #1c1917;
+    --runner-head-fill: #faf7f1;
+    --runner-staff: rgba(28, 25, 23, 0.24);
+    --runner-accent: #c2410c;
+    --runner-accent-alt: #ea580c;
+    --runner-glow: #ea580c;
+    --runner-track: rgba(28, 25, 23, 0.1);
+  }
+
+  [data-theme="dark"] {
+    color-scheme: dark;
+
+    --bg-outer-from: #07080b;
+    --bg-outer-via: #0c0e13;
+    --bg-outer-to: #090a0e;
+
+    /* 黑檀钢琴漆工作室（Ebony Piano Lacquer & Warm Amber） */
+    --bg-shell: #0e1015;
+    --bg-card: #161922;
+    --bg-subtle: #1e222e;
+    --bg-elevated: #262b3a;
+    --bg-header: rgba(14, 16, 21, 0.94);
+    --bg-tabbar: rgba(20, 23, 31, 0.96);
+    --segment-thumb: #2d3242;
+    --segment-thumb-shadow: inset 0 1px 0 rgba(255, 244, 230, 0.12), 0 2px 8px rgba(0, 0, 0, 0.5);
+
+    --border-card: rgba(255, 244, 230, 0.08);
+    --border-strong: rgba(255, 244, 230, 0.16);
+    --shadow-card: inset 0 1px 0 rgba(255, 244, 230, 0.075), 0 6px 20px -4px rgba(0, 0, 0, 0.48);
+    --shadow-phone: 0 30px 76px -12px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 244, 230, 0.1);
+
+    --text-main: #f4f4f5;
+    --text-body: #d4d4d8;
+    --text-muted: #a1a1aa;
+
+    --brand-primary: #c2410c;
+    --brand-ink: #fdba74;
+    --brand-soft: rgba(255, 107, 44, 0.2);
+    --brand-focus: #fb923c;
+    --brand-line: #fb923c;
+    --brand-grad-from: #c2410c;
+    --brand-grad-to: #9a3412;
+
+    --color-correct: #86efac;
+    --color-correct-bg: rgba(34, 197, 94, 0.2);
+    --color-wrong: #fca5a5;
+    --color-wrong-bg: rgba(239, 68, 68, 0.2);
+    --color-lh: #7dd3fc;
+    --color-lh-bg: rgba(56, 189, 248, 0.2);
+    --color-rh: #fdba74;
+    --color-rh-bg: rgba(255, 107, 44, 0.2);
+
+    /* 暗室护眼暖羊皮谱纸：柔化亮度防夜间炫光，同时保持黑墨五线谱清晰锐利 */
+    --paper-bg: #d8d1c2;
+    --paper-header: #ccc4b3;
+    --paper-border: #b8ae9a;
+
+    /* 五线谱奔跑火柴人动效令牌（暗色黑檀方格画布） */
+    --runner-ink: #f4f4f5;
+    --runner-head-fill: #0d0f14;
+    --runner-staff: rgba(244, 244, 245, 0.28);
+    --runner-accent: #fb923c;
+    --runner-accent-alt: #f97316;
+    --runner-glow: #fb923c;
+    --runner-track: rgba(255, 255, 255, 0.14);
+  }
+
+  /* 统一隐藏 WebKit/Chromium 搜索框自带清除键，避免与自定义 X 按钮重影 */
+  input[type="search"]::-webkit-search-decoration,
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-results-button,
+  input[type="search"]::-webkit-search-results-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+  }
+
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior: none;
+  }
+
+  html,
+  body {
+    background-color: var(--bg-shell);
+    color: var(--text-main);
+    font-family: var(--font-sans);
+    font-synthesis-weight: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "kern" 1, "liga" 1;
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    overscroll-behavior: none;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  :where(button, a, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  :is([data-theme="dark"], .dark) :where(button, a, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline-color: var(--brand-focus);
+    --tw-ring-offset-color: #0d0f14;
+  }
+
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  button,
+  [role="button"],
+  .no-select {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* 防止手机视口下聚焦文本控件触发浏览器自动放大 */
+  @media (max-width: 480px), (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 全局统一焦点环语义工具类（替代散落 Tailwind focus-visible:ring 重复片段） */
+.focus-ring:focus {
+  outline: none;
+}
+.focus-ring:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+/* 全局统一暖色磨砂弹层遮罩（与暖象牙/黑檀视觉系统保持通透一致） */
+.overlay-scrim {
+  background-color: rgba(28, 25, 23, 0.42);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+[data-theme="dark"] .overlay-scrim {
+  background-color: rgba(0, 0, 0, 0.6);
+}
+
+/* v0.5.5 方向 B：6 级排版角色体系 */
+.type-hero {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: -0.02em;
+}
+
+.type-editorial-tab {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+}
+
+.type-page-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.type-card-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.32;
+}
+
+.type-body {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  line-height: 1.68;
+}
+
+.type-meta {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 去框化立体卡片：主要依赖底色差与柔和景深，避免生硬多框堆叠 */
+.piano-card {
+  background-color: var(--bg-card);
+  box-shadow: var(--shadow-card);
+  border-radius: 20px;
+}
+
+/* 纸感细方格杂志桌面画布（Oil® 结构灵感 + Orange Music 象牙谱纸 / 黑檀钢琴漆色系） */
+.editorial-grid-canvas {
+  background-color: #faf7f1;
+  background-image:
+    radial-gradient(660px 440px at 8% 6%, rgba(234, 88, 12, 0.055) 0%, transparent 70%),
+    radial-gradient(680px 460px at 92% 94%, rgba(217, 119, 6, 0.05) 0%, transparent 70%),
+    linear-gradient(to right, rgba(28, 25, 23, 0.042) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(28, 25, 23, 0.042) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 26px 26px, 26px 26px;
+}
+
+[data-theme="dark"] .editorial-grid-canvas {
+  background-color: #0d0f14;
+  background-image:
+    radial-gradient(660px 440px at 8% 6%, rgba(234, 88, 12, 0.11) 0%, transparent 70%),
+    radial-gradient(680px 460px at 92% 94%, rgba(180, 83, 9, 0.09) 0%, transparent 70%),
+    linear-gradient(to right, rgba(255, 245, 235, 0.036) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 245, 235, 0.036) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 26px 26px, 26px 26px;
+}
+
+/* 杂志大号空心描边水印与序号 */
+.editorial-outline-mark {
+  color: transparent;
+  -webkit-text-stroke: 1.2px rgba(28, 25, 23, 0.14);
+}
+[data-theme="dark"] .editorial-outline-mark {
+  -webkit-text-stroke: 1.2px rgba(255, 244, 230, 0.16);
+}
+
+/* 滚动平滑 2D 入场工艺（告别 3D rotateX 永久模糊，reduced-motion 下自动禁用） */
+.roll-band {
+  transform: translate3d(0, 18px, 0);
+  opacity: 0;
+  transition:
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.roll-band.is-visible {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+
+/* v0.5.7 桌面首页 5-Tab 弹性荧光笔滑块 + 方向感知轻滑淡入 + 水印原地微翻数 */
+.editorial-tab-btn {
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.editorial-tab-btn:active {
+  transform: scale(0.97);
+}
+
+.editorial-tab-highlighter {
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.editorial-tab-forward-enter-active,
+.editorial-tab-backward-enter-active {
+  transition:
+    transform 210ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.editorial-tab-forward-leave-active,
+.editorial-tab-backward-leave-active {
+  transition:
+    transform 130ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 130ms cubic-bezier(0.4, 0, 1, 1);
+}
+.editorial-tab-forward-enter-from {
+  opacity: 0;
+  transform: translate3d(14px, 0, 0);
+}
+.editorial-tab-forward-leave-to {
+  opacity: 0;
+  transform: translate3d(-10px, 0, 0);
+}
+.editorial-tab-backward-enter-from {
+  opacity: 0;
+  transform: translate3d(-14px, 0, 0);
+}
+.editorial-tab-backward-leave-to {
+  opacity: 0;
+  transform: translate3d(10px, 0, 0);
+}
+
+.watermark-flip-enter-active {
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.watermark-flip-leave-active {
+  transition:
+    transform 120ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 120ms cubic-bezier(0.4, 0, 1, 1);
+}
+.watermark-flip-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+}
+.watermark-flip-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0);
+}
+
+/* 多光斑声学工作室 Hero 氛围卡（曲馆今日聚焦 & 档案成长总览） */
+.studio-hero-card {
+  position: relative;
+  border-radius: 22px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 96% 0%, rgba(217, 78, 15, 0.12) 0%, transparent 60%),
+    radial-gradient(90% 80% at 0% 100%, rgba(194, 65, 12, 0.08) 0%, transparent 55%),
+    linear-gradient(145deg, #fffdf9 0%, #f8f3ea 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 10px 28px -8px rgba(28, 25, 23, 0.12),
+    0 0 0 1px rgba(28, 25, 23, 0.06);
+}
+[data-theme="dark"] .studio-hero-card {
+  background:
+    radial-gradient(110% 85% at 94% 4%, rgba(234, 88, 12, 0.22) 0%, transparent 58%),
+    radial-gradient(85% 75% at 4% 98%, rgba(180, 83, 9, 0.15) 0%, transparent 55%),
+    linear-gradient(150deg, #1b1f2b 0%, #141720 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.11),
+    0 14px 32px -10px rgba(0, 0, 0, 0.62),
+    0 0 0 1px rgba(255, 244, 230, 0.07);
+}
+
+/* 暖橙双色微光渐变主行动按钮（95ms 实体按压回弹，#C2410C -> #9A3412 保证白字对比度 >= 5.18:1） */
+.btn-brand-glow {
+  background-color: #c2410c;
+  background-image: linear-gradient(135deg, #c2410c 0%, #9a3412 100%);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.28),
+    0 8px 20px -6px rgba(194, 65, 12, 0.45);
+  transition: transform 95ms var(--ease-spring), box-shadow 140ms ease, filter 140ms ease;
+}
+.btn-brand-glow:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 2px #faf7f1,
+    0 0 0 4px var(--brand-focus),
+    0 8px 20px -6px rgba(194, 65, 12, 0.45);
+}
+:is([data-theme="dark"], .dark) .btn-brand-glow:focus-visible {
+  outline-color: var(--brand-focus);
+  box-shadow:
+    0 0 0 2px #0d0f14,
+    0 0 0 4px var(--brand-focus),
+    0 8px 20px -6px rgba(194, 65, 12, 0.45);
+}
+.btn-brand-glow:hover {
+  filter: brightness(1.04);
+}
+.btn-brand-glow:active {
+  transform: scale(0.968);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 230, 0.2),
+    0 4px 12px -4px rgba(194, 65, 12, 0.36);
+}
+
+.press-feedback {
+  transition: transform var(--spring-snap), opacity 120ms ease;
+}
+
+/* 谱纸表面统一保持纸墨可读语义令牌，暗色模式叠加柔和内边缘暗角防夜间炫光 */
+.score-paper-surface {
+  --color-rh: #9a3412;
+  --color-rh-bg: #ffedd5;
+  --color-lh: #075985;
+  --color-lh-bg: #e0f2fe;
+  --runner-ink: #1c1917;
+  --runner-head-fill: var(--paper-bg);
+  --runner-staff: rgba(28, 25, 23, 0.28);
+  --runner-accent: #c2410c;
+  --runner-accent-alt: #ea580c;
+  --runner-glow: #ea580c;
+  --runner-track: rgba(28, 25, 23, 0.12);
+}
+:is([data-theme="dark"], .dark) .score-paper-surface {
+  box-shadow: inset 0 0 48px rgba(0, 0, 0, 0.09);
+}
+
+.press-feedback:active {
+  transform: scale(0.965);
+}
+
+.studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  cursor: pointer;
+}
+.studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--brand-primary);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(28, 25, 23, 0.25);
+  transition: transform 120ms ease;
+}
+.studio-slider::-webkit-slider-thumb:hover,
+.studio-slider::-webkit-slider-thumb:active {
+  transform: scale(1.08);
+}
+.studio-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--brand-primary);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(28, 25, 23, 0.25);
+}
+
+input.no-spinner::-webkit-inner-spin-button,
+input.no-spinner::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input.no-spinner {
+  -moz-appearance: textfield;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.hairline-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(87, 83, 78, 0.25) transparent;
+}
+.hairline-scroll::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
+.hairline-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.hairline-scroll::-webkit-scrollbar-thumb {
+  background: rgba(87, 83, 78, 0.24);
+  border-radius: 9999px;
+}
+
+.scroll-contain {
+  overscroll-behavior: contain;
+}
+
+.page-fade-enter-active,
+.page-fade-leave-active {
+  transition: opacity 150ms ease;
+}
+.page-fade-enter-from,
+.page-fade-leave-to {
+  opacity: 0;
+}
+
+/* 全屏五线谱火柴人开屏与彩蛋丝滑淡入淡出（纯 opacity 合成，绝不卡顿） */
+.splash-fade-enter-active,
+.splash-fade-leave-active {
+  transition: opacity 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.splash-fade-enter-from,
+.splash-fade-leave-to {
+  opacity: 0;
+}
+
+/* 左侧抽屉跳页专属「翻页推进（Page Turn）」纯合成交叠转场（无掉帧 filter，绝不白闪） */
+.page-turn-enter-active,
+.page-turn-leave-active {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  background-color: var(--bg-shell);
+  transition:
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.page-turn-enter-active {
+  z-index: 20;
+  box-shadow: -8px 0 24px rgba(28, 25, 23, 0.14);
+}
+
+.page-turn-leave-active {
+  z-index: 10;
+  pointer-events: none;
+  overflow: hidden !important;
+  box-shadow: -8px 0 24px rgba(28, 25, 23, 0.14);
+}
+
+.page-turn-enter-from {
+  transform: translate3d(100%, 0, 0);
+}
+
+.page-turn-enter-to,
+.page-turn-leave-from {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+
+.page-turn-leave-to {
+  transform: translate3d(-18%, 0, 0);
+  opacity: 0.72;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  [data-theme="light"],
+  [data-theme="dark"] {
+    --spring-snap: 0.01ms linear;
+    --spring-pop: 0.01ms linear;
+    --spring-glide: 0.01ms linear;
+    --ease-exit: 0.01ms linear;
+  }
+  .page-turn-enter-active,
+  .page-turn-leave-active {
+    box-shadow: none !important;
+    filter: none !important;
+  }
+  .page-turn-enter-from,
+  .page-turn-leave-to {
+    transform: none !important;
+    opacity: 0;
+  }
+  .roll-band,
+  .roll-band.is-visible {
+    transform: none !important;
+    opacity: 1 !important;
+    transition: none !important;
+  }
+  .editorial-tab-btn,
+  .editorial-tab-btn:active,
+  .editorial-tab-highlighter,
+  .editorial-tab-forward-enter-active,
+  .editorial-tab-forward-leave-active,
+  .editorial-tab-backward-enter-active,
+  .editorial-tab-backward-leave-active,
+  .watermark-flip-enter-active,
+  .watermark-flip-leave-active {
+    transform: none !important;
+    transition-property: opacity !important;
+    transition-duration: 0.01ms !important;
+  }
+  .editorial-tab-forward-enter-from,
+  .editorial-tab-forward-leave-to,
+  .editorial-tab-backward-enter-from,
+  .editorial-tab-backward-leave-to,
+  .watermark-flip-enter-from,
+  .watermark-flip-leave-to {
+    transform: none !important;
+    opacity: 0;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

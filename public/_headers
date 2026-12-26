@@ -1,0 +1,21 @@
+/sw.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8
+  Cache-Control: public, max-age=0, must-revalidate
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/samples/*
+  Cache-Control: public, max-age=7776000, stale-while-revalidate=86400
+
+/scores/*
+  Cache-Control: public, max-age=7776000, stale-while-revalidate=86400
+
+/covers/*
+  Cache-Control: public, max-age=7776000, stale-while-revalidate=86400
+
+/hero/*
+  Cache-Control: public, max-age=7776000, stale-while-revalidate=86400
