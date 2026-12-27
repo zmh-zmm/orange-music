@@ -33,6 +33,29 @@ export interface InstrumentEngineStatusSnapshot {
   hdProgress: number;
 }
 
+export interface CustomEqOffset {
+  lowDb: number;
+  midDb: number;
+  highDb: number;
+}
+
+export interface ChannelGainMap {
+  primary: number;
+  secondary: number;
+  track1: number;
+  track2: number;
+}
+
+export interface MechanicalNoiseLevels {
+  releaseGain: number;
+  pedalGain: number;
+}
+
+export interface MasterPeakLevels {
+  left: number;
+  right: number;
+}
+
 export const MAX_RESIDENT_SAMPLERS = 2;
 
 export function isLowMemoryOrMobileDevice(): boolean {
@@ -40,18 +63,7 @@ export function isLowMemoryOrMobileDevice(): boolean {
     typeof navigator !== 'undefined'
       ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
       : undefined;
-  if (typeof navMem === 'number' && navMem <= 4) {
-    return true;
-  }
-  if (
-    typeof window !== 'undefined' &&
-    typeof window.innerWidth === 'number' &&
-    window.innerWidth > 0 &&
-    window.innerWidth < 1024
-  ) {
-    return true;
-  }
-  return false;
+  return typeof navMem === 'number' && navMem <= 2;
 }
 
 export const DEFAULT_ROUTING_CONFIG: InstrumentRoutingConfig = {
@@ -70,7 +82,7 @@ export const DEFAULT_ROUTING_CONFIG: InstrumentRoutingConfig = {
 export function createSoftClipperCurve(samples = 1024): Float32Array<ArrayBuffer> {
   const buf = new ArrayBuffer(samples * 4);
   const curve = new Float32Array(buf);
-  const threshold = 0.84;
+  const threshold = 0.94;
   for (let i = 0; i < samples; i++) {
     const x = (i * 2) / (samples - 1) - 1;
     const absX = Math.abs(x);
@@ -137,21 +149,29 @@ function getInstrumentGainScale(id: InstrumentId): number {
 }
 
 /**
- * Orange Music v0.3 Hi-Fi 音乐厅真钢音频引擎（零 Vue 依赖、零外网依赖）
- * - Phase 1 主中音层秒级就绪 + Phase 2 后台静默加载 3 力度层与真实踏板采样；
- * - 3 段声学 Tone EQ（warm/balanced/bright）+ 真实大厅卷积混响 + 低抽吸温柔压限 + 透明软限幅器；
+ * Orange Music v1.2.0 Hi-Fi 音乐厅真钢音频引擎（零 Vue 依赖、零外网依赖）
+ * - Phase 1 距 C4 由近及远秒级就绪 + Phase 2 后台静默加载 3 力度层、释键机械声与踏板采样；
+ * - 36Hz 超低频高通 + 4 段声学 EQ（含 230Hz 低中频浑浊清理段）+ 真实大厅卷积混响（离线/加载前算法 IR 兜底）+ 宽松压限 + 0.94 软削波；
+ * - 预留混音台 API（setCustomEqOffset / setChannelGains / setMechanicalNoiseLevels / getMasterPeakLevels）；
  * - `muted === true` 硬锁置于整条母带链末端紧贴 `ctx.destination`，保证测评模式 100% 绝对静音零漏声。
  */
 export class InstrumentAudioEngine {
   private ctx: AudioContext | null = null;
   private instrumentBus: GainNode | null = null;
+  private subHighpass: BiquadFilterNode | null = null;
   private toneLowShelf: BiquadFilterNode | null = null;
+  private toneMudCut: BiquadFilterNode | null = null;
   private toneMidPeak: BiquadFilterNode | null = null;
   private toneHighShelf: BiquadFilterNode | null = null;
   private reverb: StereoConvolutionReverb | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private softClipper: WaveShaperNode | null = null;
   private masterGain: GainNode | null = null;
+  private meterSplitter: ChannelSplitterNode | null = null;
+  private analyserL: AnalyserNode | null = null;
+  private analyserR: AnalyserNode | null = null;
+  private meterScratchL: Float32Array<ArrayBuffer> | null = null;
+  private meterScratchR: Float32Array<ArrayBuffer> | null = null;
 
   private fallbackSynth = new PianoSynthEngine();
 
@@ -173,6 +193,8 @@ export class InstrumentAudioEngine {
       strikeId: number;
       sustained: boolean;
       channelId: string;
+      voiceGainRatio: number;
+      gainMultiplier: number;
     }>
   >();
 
@@ -185,14 +207,33 @@ export class InstrumentAudioEngine {
   private masterVolume = 0.72;
   private sustainByChannel = new Map<string, boolean>();
   private reverbPreset: ReverbPresetId = 'studio';
-  private reverbWet = 0.22;
+  private reverbWet = 0.18;
   private toneProfile: PianoToneProfile = 'balanced';
+  private customEqOffset: CustomEqOffset = { lowDb: 0, midDb: 0, highDb: 0 };
+  private channelGains: ChannelGainMap = {
+    primary: 1.0,
+    secondary: 1.0,
+    track1: 1.0,
+    track2: 1.0,
+  };
+  private mechanicalNoiseLevels: MechanicalNoiseLevels = {
+    releaseGain: 0.55,
+    pedalGain: 0.5,
+  };
   private routing: InstrumentRoutingConfig = { ...DEFAULT_ROUTING_CONFIG };
   private forceGrandPianoOnly = false;
 
   private statusListeners = new Set<(snap: InstrumentEngineStatusSnapshot) => void>();
+  private hardMuteListeners = new Set<(locked: boolean) => void>();
   private readonly boundContextResolver = (): AudioContext | null => this.ctx;
   private unregisterContextResolver: (() => void) | null = null;
+
+  onHardMuteChange(cb: (locked: boolean) => void): () => void {
+    this.hardMuteListeners.add(cb);
+    return () => {
+      this.hardMuteListeners.delete(cb);
+    };
+  }
 
   onStatusChange(cb: (snap: InstrumentEngineStatusSnapshot) => void): () => void {
     this.statusListeners.add(cb);
@@ -296,29 +337,67 @@ export class InstrumentAudioEngine {
     }
   }
 
+  private resolveChannelGainMultiplier(
+    role: ResolvedKeyVoice['role'],
+    channelId: string
+  ): number {
+    const roleGain = role === 'primary' ? this.channelGains.primary : this.channelGains.secondary;
+    let trackGain = 1.0;
+    if (channelId === 'track1' || channelId.endsWith('-1')) {
+      trackGain = this.channelGains.track1;
+    } else if (channelId === 'track2' || channelId.endsWith('-2')) {
+      trackGain = this.channelGains.track2;
+    }
+    return roleGain * trackGain;
+  }
+
+  private applyLiveChannelGains(): void {
+    for (const list of this.activeSamplerHandles.values()) {
+      for (const item of list) {
+        const baseRatio =
+          item.role === 'layer' && item.channelId === 'live'
+            ? Math.max(0, Math.min(1, this.routing.layerMix))
+            : item.voiceGainRatio;
+        const chGain = this.resolveChannelGainMultiplier(item.role, item.channelId);
+        const nextScaledGain = Math.max(
+          0.02,
+          Math.min(
+            1.5,
+            baseRatio * getInstrumentGainScale(item.instrument) * item.gainMultiplier * chGain
+          )
+        );
+        item.handle.setGainScale?.(nextScaledGain);
+      }
+    }
+  }
+
   private updateToneEqTargets(immediate = false): void {
     if (!this.ctx || !this.toneLowShelf || !this.toneMidPeak || !this.toneHighShelf) {
       return;
     }
     const spec = PIANO_TONE_PROFILE_EQ[this.toneProfile] ?? PIANO_TONE_PROFILE_EQ.balanced;
     const liveSustainDown = this.sustainByChannel.get('live') ?? false;
+    // 踩踏板仅做极克制的 +0.25 dB 低频共鸣微调，不再让左手发糊
     const sustainWarmBoost =
       liveSustainDown && !this.muted && this.getEffectivePrimaryInstrument() === 'grand_piano'
-        ? 1.0
+        ? 0.25
         : 0;
-    const targetLow = spec.lowShelfDb + sustainWarmBoost;
-    const targetMid = spec.midPeakDb;
-    const targetHigh = spec.highShelfDb;
+    const targetLow = spec.lowShelfDb + this.customEqOffset.lowDb + sustainWarmBoost;
+    const targetMud = spec.mudCutDb;
+    const targetMid = spec.midPeakDb + this.customEqOffset.midDb;
+    const targetHigh = spec.highShelfDb + this.customEqOffset.highDb;
     const now = this.ctx.currentTime;
 
     if (immediate) {
       this.toneLowShelf.gain.setValueAtTime(targetLow, now);
+      this.toneMudCut?.gain.setValueAtTime(targetMud, now);
       this.toneMidPeak.gain.setValueAtTime(targetMid, now);
       this.toneHighShelf.gain.setValueAtTime(targetHigh, now);
       return;
     }
 
     this.toneLowShelf.gain.setTargetAtTime(targetLow, now, 0.032);
+    this.toneMudCut?.gain.setTargetAtTime(targetMud, now, 0.032);
     this.toneMidPeak.gain.setTargetAtTime(targetMid, now, 0.032);
     this.toneHighShelf.gain.setTargetAtTime(targetHigh, now, 0.032);
   }
@@ -336,29 +415,43 @@ export class InstrumentAudioEngine {
       this.instrumentBus.gain.value = 1;
 
       const eqSpec = PIANO_TONE_PROFILE_EQ[this.toneProfile] ?? PIANO_TONE_PROFILE_EQ.balanced;
+
+      // 超低频高通（36 Hz），滤除无用次声波能量让低音更紧实不轰鸣
+      this.subHighpass = this.ctx.createBiquadFilter();
+      this.subHighpass.type = 'highpass';
+      this.subHighpass.frequency.value = 36;
+      this.subHighpass.Q.value = 0.7;
+
       this.toneLowShelf = this.ctx.createBiquadFilter();
       this.toneLowShelf.type = 'lowshelf';
       this.toneLowShelf.frequency.value = 165;
-      this.toneLowShelf.gain.value = eqSpec.lowShelfDb;
+      this.toneLowShelf.gain.value = eqSpec.lowShelfDb + this.customEqOffset.lowDb;
+
+      // 低中频浑浊清理段（230 Hz, Q=1.6），彻底消除 C4 以下纸箱共振感
+      this.toneMudCut = this.ctx.createBiquadFilter();
+      this.toneMudCut.type = 'peaking';
+      this.toneMudCut.frequency.value = 230;
+      this.toneMudCut.Q.value = 1.6;
+      this.toneMudCut.gain.value = eqSpec.mudCutDb;
 
       this.toneMidPeak = this.ctx.createBiquadFilter();
       this.toneMidPeak.type = 'peaking';
-      this.toneMidPeak.frequency.value = 3100;
-      this.toneMidPeak.Q.value = 1.4;
-      this.toneMidPeak.gain.value = eqSpec.midPeakDb;
+      this.toneMidPeak.frequency.value = 2800;
+      this.toneMidPeak.Q.value = 1.1;
+      this.toneMidPeak.gain.value = eqSpec.midPeakDb + this.customEqOffset.midDb;
 
       this.toneHighShelf = this.ctx.createBiquadFilter();
       this.toneHighShelf.type = 'highshelf';
-      this.toneHighShelf.frequency.value = 8200;
-      this.toneHighShelf.gain.value = eqSpec.highShelfDb;
+      this.toneHighShelf.frequency.value = 7500;
+      this.toneHighShelf.gain.value = eqSpec.highShelfDb + this.customEqOffset.highDb;
 
       this.reverb = new StereoConvolutionReverb(this.ctx, this.reverbPreset, this.reverbWet);
 
       this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.value = -11;
-      this.compressor.knee.value = 24;
-      this.compressor.ratio.value = 2.2;
-      this.compressor.attack.value = 0.012;
+      this.compressor.threshold.value = -4;
+      this.compressor.knee.value = 18;
+      this.compressor.ratio.value = 1.8;
+      this.compressor.attack.value = 0.015;
       this.compressor.release.value = 0.22;
 
       if (typeof this.ctx.createWaveShaper === 'function') {
@@ -373,8 +466,10 @@ export class InstrumentAudioEngine {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
 
-      this.instrumentBus.connect(this.toneLowShelf);
-      this.toneLowShelf.connect(this.toneMidPeak);
+      this.instrumentBus.connect(this.subHighpass);
+      this.subHighpass.connect(this.toneLowShelf);
+      this.toneLowShelf.connect(this.toneMudCut);
+      this.toneMudCut.connect(this.toneMidPeak);
       this.toneMidPeak.connect(this.toneHighShelf);
       this.toneHighShelf.connect(this.reverb.input);
       this.reverb.output.connect(this.compressor);
@@ -385,6 +480,29 @@ export class InstrumentAudioEngine {
         this.compressor.connect(this.masterGain);
       }
       this.masterGain.connect(this.ctx.destination);
+
+      // 轻量立体声母带峰值监测分支（供第二棒混音台电平表使用，仅在环境支持时挂载）
+      if (
+        typeof this.ctx.createChannelSplitter === 'function' &&
+        typeof this.ctx.createAnalyser === 'function'
+      ) {
+        this.meterSplitter = this.ctx.createChannelSplitter(2);
+        this.analyserL = this.ctx.createAnalyser();
+        this.analyserR = this.ctx.createAnalyser();
+        this.analyserL.fftSize = 256;
+        this.analyserR.fftSize = 256;
+        this.meterScratchL = new Float32Array(new ArrayBuffer(this.analyserL.fftSize * 4));
+        this.meterScratchR = new Float32Array(new ArrayBuffer(this.analyserR.fftSize * 4));
+        this.masterGain.connect(this.meterSplitter);
+        this.meterSplitter.connect(this.analyserL, 0);
+        this.meterSplitter.connect(this.analyserR, 1);
+      } else {
+        this.meterSplitter = null;
+        this.analyserL = null;
+        this.analyserR = null;
+        this.meterScratchL = null;
+        this.meterScratchR = null;
+      }
 
       this.fallbackSynth.attachExternalBus(this.ctx, this.instrumentBus);
       this.fallbackSynth.setMuted(this.muted);
@@ -478,9 +596,15 @@ export class InstrumentAudioEngine {
    * 锁定后任何 setMuted(false) / 音色切换 / 预设加载均无法解除静音，masterGain 强制维持 0。
    */
   setAssessmentHardMute(locked: boolean): void {
+    const changed = this.assessmentHardMute !== locked;
     this.assessmentHardMute = locked;
     if (locked) {
       this.setMuted(true);
+    }
+    if (changed) {
+      for (const listener of this.hardMuteListeners) {
+        listener(locked);
+      }
     }
   }
 
@@ -532,6 +656,83 @@ export class InstrumentAudioEngine {
     return this.toneProfile;
   }
 
+  setCustomEqOffset(offset: CustomEqOffset): void {
+    const clampDb = (v: number) =>
+      Number.isFinite(v) ? Math.max(-6, Math.min(6, v)) : 0;
+    this.customEqOffset = {
+      lowDb: clampDb(offset.lowDb),
+      midDb: clampDb(offset.midDb),
+      highDb: clampDb(offset.highDb),
+    };
+    this.updateToneEqTargets(false);
+    if (this.muted && this.masterGain && this.ctx) {
+      this.masterGain.gain.setValueAtTime(0, this.ctx.currentTime);
+    }
+  }
+
+  getCustomEqOffset(): CustomEqOffset {
+    return { ...this.customEqOffset };
+  }
+
+  setChannelGains(gains: Partial<ChannelGainMap>): void {
+    const clampGain = (v: number | undefined, fallback: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1.5, v)) : fallback;
+    this.channelGains = {
+      primary: clampGain(gains.primary, this.channelGains.primary),
+      secondary: clampGain(gains.secondary, this.channelGains.secondary),
+      track1: clampGain(gains.track1, this.channelGains.track1),
+      track2: clampGain(gains.track2, this.channelGains.track2),
+    };
+    this.applyLiveChannelGains();
+  }
+
+  getChannelGains(): ChannelGainMap {
+    return { ...this.channelGains };
+  }
+
+  setMechanicalNoiseLevels(opts: Partial<MechanicalNoiseLevels>): void {
+    const clampLevel = (v: number | undefined, fallback: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1.5, v)) : fallback;
+    this.mechanicalNoiseLevels = {
+      releaseGain: clampLevel(opts.releaseGain, this.mechanicalNoiseLevels.releaseGain),
+      pedalGain: clampLevel(opts.pedalGain, this.mechanicalNoiseLevels.pedalGain),
+    };
+    for (const sampler of this.loadedSamplers.values()) {
+      sampler.setReleaseNoiseGain(this.mechanicalNoiseLevels.releaseGain);
+    }
+  }
+
+  getMechanicalNoiseLevels(): MechanicalNoiseLevels {
+    return { ...this.mechanicalNoiseLevels };
+  }
+
+  getMasterPeakLevels(): MasterPeakLevels {
+    if (
+      this.muted ||
+      this.assessmentHardMute ||
+      !this.analyserL ||
+      !this.analyserR ||
+      !this.meterScratchL ||
+      !this.meterScratchR
+    ) {
+      return { left: 0, right: 0 };
+    }
+    const readPeak = (analyser: AnalyserNode, buf: Float32Array<ArrayBuffer>): number => {
+      if (typeof analyser.getFloatTimeDomainData !== 'function') return 0;
+      analyser.getFloatTimeDomainData(buf);
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const abs = Math.abs(buf[i]);
+        if (abs > peak) peak = abs;
+      }
+      return Math.max(0, Math.min(1, peak));
+    };
+    return {
+      left: readPeak(this.analyserL, this.meterScratchL),
+      right: readPeak(this.analyserR, this.meterScratchR),
+    };
+  }
+
   setReverb(preset: ReverbPresetId, wet: number): void {
     this.reverbPreset = preset;
     this.reverbWet = Math.max(0, Math.min(0.8, wet));
@@ -570,18 +771,7 @@ export class InstrumentAudioEngine {
     const prevLayerMix = this.routing.layerMix;
     this.routing = { ...next };
     if (Math.abs(next.layerMix - prevLayerMix) > 0.001) {
-      const safeMix = Math.max(0, Math.min(1, next.layerMix));
-      for (const list of this.activeSamplerHandles.values()) {
-        for (const item of list) {
-          if (item.role === 'layer' && item.channelId === 'live') {
-            const nextScaledGain = Math.max(
-              0.02,
-              Math.min(1.15, safeMix * getInstrumentGainScale(item.instrument))
-            );
-            item.handle.setGainScale?.(nextScaledGain);
-          }
-        }
-      }
+      this.applyLiveChannelGains();
     }
     if (this.ctx) {
       void this.ensureInstrumentLoaded(this.routing.primaryInstrument);
@@ -621,7 +811,10 @@ export class InstrumentAudioEngine {
       if (!this.muted && isGrand) {
         if (!wasDown && down) {
           const grandSampler = this.loadedSamplers.get('grand_piano');
-          grandSampler?.playPedalSample('down', 0.08);
+          const pedalVol = this.mechanicalNoiseLevels.pedalGain * 0.16;
+          if (pedalVol > 0.001) {
+            grandSampler?.playPedalSample('down', pedalVol);
+          }
           this.reverb?.setSustainWetBoost(0.06);
         } else if (wasDown && !down) {
           this.reverb?.setSustainWetBoost(0);
@@ -712,6 +905,8 @@ export class InstrumentAudioEngine {
       strikeId: number;
       sustained: boolean;
       channelId: string;
+      voiceGainRatio: number;
+      gainMultiplier: number;
     }> = [];
 
     if (existing && existing.length > 0) {
@@ -764,9 +959,13 @@ export class InstrumentAudioEngine {
     const newHandles = [...retainedHandles];
 
     for (const voice of voices) {
+      const chGain = this.resolveChannelGainMultiplier(voice.role, channelId);
       const scaledGain = Math.max(
-        0.05,
-        Math.min(1.15, voice.gainRatio * getInstrumentGainScale(voice.instrument) * gainMultiplier)
+        0.02,
+        Math.min(
+          1.5,
+          voice.gainRatio * getInstrumentGainScale(voice.instrument) * gainMultiplier * chGain
+        )
       );
       const sampler =
         this.statusMap.get(voice.instrument) === 'ready'
@@ -789,6 +988,8 @@ export class InstrumentAudioEngine {
               strikeId,
               sustained: false,
               channelId,
+              voiceGainRatio: voice.gainRatio,
+              gainMultiplier,
             });
             continue;
           }
@@ -1010,18 +1211,41 @@ export class InstrumentAudioEngine {
     this.lastUsedSeqMap.clear();
     this.reverb?.dispose();
     this.fallbackSynth.dispose();
+    try {
+      this.instrumentBus?.disconnect();
+      this.subHighpass?.disconnect();
+      this.toneLowShelf?.disconnect();
+      this.toneMudCut?.disconnect();
+      this.toneMidPeak?.disconnect();
+      this.toneHighShelf?.disconnect();
+      this.compressor?.disconnect();
+      this.softClipper?.disconnect();
+      this.masterGain?.disconnect();
+      this.meterSplitter?.disconnect();
+      this.analyserL?.disconnect();
+      this.analyserR?.disconnect();
+    } catch {
+      // ignore disconnect errors
+    }
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
     }
     this.instrumentBus = null;
+    this.subHighpass = null;
     this.toneLowShelf = null;
+    this.toneMudCut = null;
     this.toneMidPeak = null;
     this.toneHighShelf = null;
     this.reverb = null;
     this.compressor = null;
     this.softClipper = null;
     this.masterGain = null;
+    this.meterSplitter = null;
+    this.analyserL = null;
+    this.analyserR = null;
+    this.meterScratchL = null;
+    this.meterScratchR = null;
     this.emitStatus();
   }
 
@@ -1103,8 +1327,10 @@ export class InstrumentAudioEngine {
       (hdSnap) => {
         this.hdMap.set(id, hdSnap);
         this.emitStatus();
-      }
+      },
+      () => this.muted || this.assessmentHardMute
     );
+    sampler.setReleaseNoiseGain(this.mechanicalNoiseLevels.releaseGain);
 
     const task = (async () => {
       let timeoutTimer: number | undefined;

@@ -116,6 +116,23 @@ export interface LocaleMessages {
     errBleGeneric: string;
     errUsbNoDevice: string;
     errUsbGeneric: string;
+    midiOut: {
+      title: string;
+      desc: string;
+      scanBtn: string;
+      scanningBtn: string;
+      disconnectBtn: string;
+      selectLabel: string;
+      selectNone: string;
+      noPortsHint: string;
+      muteLocalLabel: string;
+      muteLocalDesc: string;
+      loopbackWarning: string;
+      vstHint: string;
+      unsupportedWarning: string;
+      connectedToast: string;
+      disconnectedToast: string;
+    };
   };
   dashboard: {
     greetingMorning: string;
@@ -523,6 +540,35 @@ export interface LocaleMessages {
     splitShortRight: string;
     splitC3Hint: string;
     allTracksMutedHint: string;
+    tabInstruments: string;
+    tabMixer: string;
+    mixer: {
+      channelsTitle: string;
+      channelsSubtitle: string;
+      meterLabel: string;
+      meterReducedMotionHint: string;
+      primaryChannel: string;
+      secondaryChannel: string;
+      secondaryInactiveHint: string;
+      track1Channel: string;
+      track2Channel: string;
+      masterChannel: string;
+      masterSubtitle: string;
+      resetChannelAria: string;
+      previewMixBtn: string;
+      resetMixBtn: string;
+      resetMixToast: string;
+      reverbTitle: string;
+      sculptTitle: string;
+      eqTitle: string;
+      eqResetBtn: string;
+      eqLow: string;
+      eqMid: string;
+      eqHigh: string;
+      mechanicalTitle: string;
+      releaseNoiseLabel: string;
+      pedalNoiseLabel: string;
+    };
   };
   recordings: {
     pageTitle: string;

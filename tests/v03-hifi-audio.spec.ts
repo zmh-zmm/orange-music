@@ -342,13 +342,12 @@ describe('v0.3 音乐厅级真钢音质与物理建模单测', () => {
     engine.dispose();
   });
 
-  it('7. 静态采样与纯算法 IR/合成鼓组完整性校验：5 套键盘真采样存在于磁盘且 >1024B，已清理 ir/percussion 目录', () => {
+  it('7. 静态采样与真实厅堂 IR / 释键采样完整性校验：manifest v3、5 套键盘加密真采样、4 个真实 IR 与 6 个释键采样存在于磁盘且总体积 <= 22 MB', () => {
     const samplesRoot = path.resolve(__dirname, '../public/samples');
     const manifestPath = path.join(samplesRoot, 'manifest.json');
     expect(fs.existsSync(manifestPath)).toBe(true);
 
-    // 确认第三方 IR 与外采鼓组目录已彻底删除
-    expect(fs.existsSync(path.join(samplesRoot, 'ir'))).toBe(false);
+    // 确认外采鼓组目录仍保持删除（打击乐纯 Web Audio 合成）
     expect(fs.existsSync(path.join(samplesRoot, 'percussion'))).toBe(false);
 
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as {
@@ -357,27 +356,35 @@ describe('v0.3 音乐厅级真钢音质与物理建模单测', () => {
         string,
         {
           velocityLayers?: Record<string, { subDir: string; notes: Record<string, string> }>;
-          pedals?: { down: string; up: string };
+          releaseSamples?: Record<string, string>;
+          pedals?: { down: string; up?: string };
           notes?: Record<string, string>;
         }
       >;
       ir?: Record<string, string>;
     };
 
-    expect(manifest.version).toBe(2);
-    expect(manifest.ir).toBeUndefined();
+    expect(manifest.version).toBe(3);
+    expect(manifest.ir).toBeDefined();
     expect(manifest.instruments.percussion).toBeUndefined();
     expect(LOCAL_SAMPLE_PACKS.percussion.slots ?? []).toHaveLength(0);
 
-    const assertMp3Valid = (relPath: string) => {
+    const assertMp3Valid = (relPath: string, minBytes = 1024) => {
       const abs = path.join(samplesRoot, relPath);
       expect(fs.existsSync(abs), `Missing sample file: ${abs}`).toBe(true);
       const stat = fs.statSync(abs);
-      expect(stat.size, `Too small sample file: ${abs}`).toBeGreaterThan(1024);
+      expect(stat.size, `Too small sample file: ${abs}`).toBeGreaterThan(minBytes);
       return stat.size;
     };
 
     let sampleBytes = 0;
+
+    // 校验 4 个真实开源音乐厅实录 IR 文件存在且 > 2048 B
+    for (const preset of ['studio', 'hall', 'concert', 'golden'] as const) {
+      const rel = manifest.ir?.[preset];
+      expect(rel, `Missing IR preset in manifest: ${preset}`).toBe(`ir/${preset}.mp3`);
+      sampleBytes += assertMp3Valid(rel!, 2048);
+    }
 
     // 校验 5 套键盘乐器真采样包与磁盘文件一一对应
     const pitchedIds: InstrumentId[] = [
@@ -407,6 +414,14 @@ describe('v0.3 音乐厅级真钢音质与物理建模单测', () => {
           }
         }
       }
+      if (pack.releaseSamples) {
+        const relEntries = Object.entries(pack.releaseSamples);
+        expect(relEntries.length).toBeGreaterThanOrEqual(6);
+        for (const [midiKey, f] of relEntries) {
+          expect(manifestInst.releaseSamples?.[midiKey]).toBe(f);
+          sampleBytes += assertMp3Valid(path.join(id, f), 1024);
+        }
+      }
       if (pack.pedals) {
         expect(manifestInst.pedals?.down).toBe(pack.pedals.down);
         sampleBytes += assertMp3Valid(path.join(id, pack.pedals.down));
@@ -416,6 +431,7 @@ describe('v0.3 音乐厅级真钢音质与物理建模单测', () => {
         }
       }
       if (pack.notes && !pack.velocityLayers) {
+        expect(Object.keys(pack.notes).length).toBeGreaterThanOrEqual(17);
         for (const [midiKey, f] of Object.entries(pack.notes)) {
           expect(manifestInst.notes?.[midiKey]).toBe(f);
           sampleBytes += assertMp3Valid(path.join(id, f));
@@ -423,15 +439,15 @@ describe('v0.3 音乐厅级真钢音质与物理建模单测', () => {
       }
     }
 
-    // 校验纯算法立体声冲激响应生成正常工作
+    // 校验纯算法立体声冲激响应兜底正常工作
     const irConcert = generateImpulseResponseData(44100, 'concert');
     expect(irConcert).not.toBeNull();
     expect(irConcert!.left.length).toBeGreaterThan(20_000);
     expect(irConcert!.left.some((v) => Math.abs(v) > 0.001)).toBe(true);
 
-    // 控制全量真采样体积 <= 9.5 MB
+    // 控制全量真采样 + IR + 释键采样体积 <= 22 MB
     const totalMb = sampleBytes / (1024 * 1024);
-    expect(totalMb).toBeLessThanOrEqual(9.5);
-    expect(totalMb).toBeGreaterThan(2.5);
+    expect(totalMb).toBeLessThanOrEqual(22);
+    expect(totalMb).toBeGreaterThan(8);
   });
 });

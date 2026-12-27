@@ -1,5 +1,11 @@
 {
-  "version": 2,
+  "version": 3,
+  "ir": {
+    "studio": "ir/studio.mp3",
+    "hall": "ir/hall.mp3",
+    "concert": "ir/concert.mp3",
+    "golden": "ir/golden.mp3"
+  },
   "instruments": {
     "grand_piano": {
       "mode": "pitched",
@@ -108,6 +114,14 @@
           }
         }
       },
+      "releaseSamples": {
+        "24": "release/C1.mp3",
+        "36": "release/C2.mp3",
+        "48": "release/C3.mp3",
+        "60": "release/C4.mp3",
+        "72": "release/C5.mp3",
+        "84": "release/C6.mp3"
+      },
       "pedals": {
         "down": "pedals/down.mp3"
       }
@@ -116,13 +130,21 @@
       "mode": "pitched",
       "notes": {
         "36": "C2.mp3",
+        "39": "Eb2.mp3",
         "42": "Gb2.mp3",
+        "45": "A2.mp3",
         "48": "C3.mp3",
+        "51": "Eb3.mp3",
         "54": "Gb3.mp3",
+        "57": "A3.mp3",
         "60": "C4.mp3",
+        "63": "Eb4.mp3",
         "66": "Gb4.mp3",
+        "69": "A4.mp3",
         "72": "C5.mp3",
+        "75": "Eb5.mp3",
         "78": "Gb5.mp3",
+        "81": "A5.mp3",
         "84": "C6.mp3"
       }
     },
@@ -130,13 +152,21 @@
       "mode": "pitched",
       "notes": {
         "36": "C2.mp3",
+        "39": "Eb2.mp3",
         "42": "Gb2.mp3",
+        "45": "A2.mp3",
         "48": "C3.mp3",
+        "51": "Eb3.mp3",
         "54": "Gb3.mp3",
+        "57": "A3.mp3",
         "60": "C4.mp3",
+        "63": "Eb4.mp3",
         "66": "Gb4.mp3",
+        "69": "A4.mp3",
         "72": "C5.mp3",
+        "75": "Eb5.mp3",
         "78": "Gb5.mp3",
+        "81": "A5.mp3",
         "84": "C6.mp3"
       }
     },
@@ -144,13 +174,21 @@
       "mode": "pitched",
       "notes": {
         "36": "C2.mp3",
+        "39": "Eb2.mp3",
         "42": "Gb2.mp3",
+        "45": "A2.mp3",
         "48": "C3.mp3",
+        "51": "Eb3.mp3",
         "54": "Gb3.mp3",
+        "57": "A3.mp3",
         "60": "C4.mp3",
+        "63": "Eb4.mp3",
         "66": "Gb4.mp3",
+        "69": "A4.mp3",
         "72": "C5.mp3",
+        "75": "Eb5.mp3",
         "78": "Gb5.mp3",
+        "81": "A5.mp3",
         "84": "C6.mp3"
       }
     },
@@ -158,13 +196,21 @@
       "mode": "pitched",
       "notes": {
         "36": "C2.mp3",
+        "39": "Eb2.mp3",
         "42": "Gb2.mp3",
+        "45": "A2.mp3",
         "48": "C3.mp3",
+        "51": "Eb3.mp3",
         "54": "Gb3.mp3",
+        "57": "A3.mp3",
         "60": "C4.mp3",
+        "63": "Eb4.mp3",
         "66": "Gb4.mp3",
+        "69": "A4.mp3",
         "72": "C5.mp3",
+        "75": "Eb5.mp3",
         "78": "Gb5.mp3",
+        "81": "A5.mp3",
         "84": "C6.mp3"
       }
     }

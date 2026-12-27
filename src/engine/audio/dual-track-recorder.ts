@@ -1,4 +1,8 @@
 import type {
+  ChannelGainConfig,
+  CustomEqOffsetConfig,
+} from '../../config/audio';
+import type {
   ControlChangeEvent,
   InstrumentArchiveMeta,
   InstrumentId,
@@ -33,6 +37,8 @@ export interface InstrumentPatchSnapshot {
   reverbPreset: ReverbPresetId;
   reverbWet: number;
   toneProfile?: PianoToneProfile;
+  customEqOffset?: CustomEqOffsetConfig;
+  channelGains?: ChannelGainConfig;
 }
 
 function createEmptyTrack(id: DualTrackId, instrument: InstrumentId = 'grand_piano'): DualTrackData {
@@ -120,6 +126,12 @@ export function buildMergedArchiveSession(params: {
     reverbPreset: params.snapshot.reverbPreset,
     reverbWet: params.snapshot.reverbWet,
     toneProfile: params.snapshot.toneProfile,
+    ...(params.snapshot.customEqOffset
+      ? { customEqOffset: { ...params.snapshot.customEqOffset } }
+      : {}),
+    ...(params.snapshot.channelGains
+      ? { channelGains: { ...params.snapshot.channelGains } }
+      : {}),
     trackCount: activeTracks.length,
   };
 

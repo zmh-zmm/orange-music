@@ -6,6 +6,11 @@ import {
   isWebBluetoothSupported,
 } from '../engine/midi/ble-midi';
 import { UsbMidiDriver, isWebMidiSupported } from '../engine/midi/usb-midi';
+import {
+  MidiOutputDriver,
+  isWebMidiOutputSupported,
+  type MidiOutputPortInfo,
+} from '../engine/midi/midi-output';
 import { KeyboardPianoDriver } from '../engine/midi/keyboard-driver';
 import { MockBlePianoDriver } from '../engine/midi/mock-ble-driver';
 import { InstrumentAudioEngine } from '../engine/audio/instrument-engine';
@@ -35,6 +40,7 @@ export const engineRuntime = {
   instrument: sharedInstrumentEngine,
   synth: sharedInstrumentEngine,
   metronome: new PrecisionMetronome(),
+  midiOutput: new MidiOutputDriver(),
   bleDriver: null as BleMidiDriver | null,
   usbDriver: null as UsbMidiDriver | null,
   keyboardDriver: null as KeyboardPianoDriver | null,
@@ -42,6 +48,10 @@ export const engineRuntime = {
 };
 
 const PLAYABLE_KEYBOARD_ROUTES = new Set(['/practice', '/instrument', '/ear-training']);
+
+let activeBusNoteUnsub: (() => void) | null = null;
+let activeBusCcUnsub: (() => void) | null = null;
+let activeHardMuteUnsub: (() => void) | null = null;
 
 export function mapDeviceError(
   err: unknown,
@@ -83,6 +93,12 @@ export const useDeviceStore = defineStore('device', () => {
   const usbDeviceNames = ref<string[]>([]);
   const usbError = ref<string | null>(null);
 
+  const midiOutputPorts = ref<MidiOutputPortInfo[]>([]);
+  const selectedMidiOutputId = ref<string | null>(null);
+  const midiOutputError = ref<string | null>(null);
+  const midiOutputScanning = ref(false);
+  const muteLocalWhenMidiOut = ref(true);
+
   const mockBleConnected = ref(false);
   const mockPlaying = ref(false);
   const mockProfile = ref<MockPerformanceProfile>('accurate');
@@ -101,6 +117,20 @@ export const useDeviceStore = defineStore('device', () => {
 
   const isWebBleSupported = computed(() => isWebBluetoothSupported());
   const isWebMidiApiSupported = computed(() => isWebMidiSupported());
+  const isWebMidiOutSupported = computed(() => isWebMidiOutputSupported());
+  const isMidiOutputActive = computed(() => Boolean(selectedMidiOutputId.value));
+  const selectedMidiOutputName = computed(() => {
+    if (!selectedMidiOutputId.value) return null;
+    return (
+      midiOutputPorts.value.find((p) => p.id === selectedMidiOutputId.value)?.name ??
+      engineRuntime.midiOutput.getSelectedOutputName()
+    );
+  });
+  const hasMidiLoopbackWarning = computed(() => {
+    const outName = selectedMidiOutputName.value?.trim().toLowerCase();
+    if (!outName || !usbConnected.value) return false;
+    return usbDeviceNames.value.some((n) => n.trim().toLowerCase() === outName);
+  });
 
   const activeSourceLabel = computed(() => {
     const isEn = currentLocale.value === 'en-US';
@@ -183,22 +213,56 @@ export const useDeviceStore = defineStore('device', () => {
       }
     );
 
-    // 总线直连音频合成器（受 audioAllowed 硬锁控制，测评模式绝对静音）
-    engineRuntime.inputBus.onNote((ev) => {
-      if (ev.type === 'noteOn') {
-        if (audioAllowed.value) {
-          engineRuntime.synth.noteOn(ev.midi, ev.velocity);
-        }
-      } else {
-        engineRuntime.synth.noteOff(ev.midi);
+    engineRuntime.midiOutput.setCallbacks({
+      onPortsChanged: (ports) => {
+        midiOutputPorts.value = ports;
+      },
+      onSelectedPortDisconnected: () => {
+        selectedMidiOutputId.value = null;
+      },
+    });
+
+    activeHardMuteUnsub?.();
+    activeHardMuteUnsub = engineRuntime.instrument.onHardMuteChange((locked) => {
+      if (locked) {
+        engineRuntime.midiOutput.allNotesOff();
       }
     });
 
-    engineRuntime.inputBus.onControlChange((cc) => {
+    // 总线直连音频合成器与外接 Web MIDI Output（受 audioAllowed 与测评硬静音双锁控制）
+    // 模块级单例退订保护：防止新建 Pinia 实例重复挂载导致双份音符/静音旁路
+    activeBusNoteUnsub?.();
+    activeBusNoteUnsub = engineRuntime.inputBus.onNote((ev) => {
+      const canEmitAudio = audioAllowed.value && !engineRuntime.instrument.isAssessmentHardMuted();
+      const midiOutActive = Boolean(selectedMidiOutputId.value);
+      const shouldPlayLocal = canEmitAudio && !(midiOutActive && muteLocalWhenMidiOut.value);
+      const shouldSendMidiOut = canEmitAudio && midiOutActive;
+
+      if (ev.type === 'noteOn') {
+        if (shouldPlayLocal) {
+          engineRuntime.synth.noteOn(ev.midi, ev.velocity);
+        }
+        if (shouldSendMidiOut) {
+          engineRuntime.midiOutput.sendNoteOn(ev.midi, ev.velocity, ev.channel ?? 0);
+        }
+      } else {
+        engineRuntime.synth.noteOff(ev.midi);
+        if (shouldSendMidiOut) {
+          engineRuntime.midiOutput.sendNoteOff(ev.midi, ev.channel ?? 0);
+        }
+      }
+    });
+
+    activeBusCcUnsub?.();
+    activeBusCcUnsub = engineRuntime.inputBus.onControlChange((cc) => {
       if (cc.controller === 64) {
         const down = cc.value >= 64;
         sustainDown.value = down;
         engineRuntime.synth.setSustain(down);
+      }
+      const canEmitAudio = audioAllowed.value && !engineRuntime.instrument.isAssessmentHardMuted();
+      if (canEmitAudio && selectedMidiOutputId.value) {
+        engineRuntime.midiOutput.sendControlChange(cc.controller, cc.value, cc.channel ?? 0);
       }
     });
 
@@ -224,6 +288,9 @@ export const useDeviceStore = defineStore('device', () => {
   function setAudioAllowed(allowed: boolean): void {
     audioAllowed.value = allowed;
     engineRuntime.synth.setMuted(!allowed);
+    if (!allowed) {
+      engineRuntime.midiOutput.allNotesOff();
+    }
   }
 
   function setMasterVolume(vol: number): void {
@@ -276,6 +343,47 @@ export const useDeviceStore = defineStore('device', () => {
     engineRuntime.usbDriver?.disconnect();
     usbConnected.value = false;
     usbDeviceNames.value = [];
+  }
+
+  async function scanMidiOutputs(): Promise<MidiOutputPortInfo[]> {
+    initDrivers();
+    midiOutputError.value = null;
+    midiOutputScanning.value = true;
+    try {
+      const ports = await engineRuntime.midiOutput.refreshOutputs();
+      midiOutputPorts.value = ports;
+      if (selectedMidiOutputId.value && !ports.some((p) => p.id === selectedMidiOutputId.value)) {
+        selectedMidiOutputId.value = null;
+      }
+      return ports;
+    } catch (err) {
+      midiOutputError.value = mapDeviceError(err, 'usb');
+      return [];
+    } finally {
+      midiOutputScanning.value = false;
+    }
+  }
+
+  function selectMidiOutput(portId: string | null): boolean {
+    initDrivers();
+    midiOutputError.value = null;
+    const ok = engineRuntime.midiOutput.selectOutput(portId);
+    selectedMidiOutputId.value = ok ? engineRuntime.midiOutput.getSelectedOutputId() : null;
+    return ok;
+  }
+
+  function disconnectMidiOutput(): void {
+    engineRuntime.midiOutput.allNotesOff();
+    engineRuntime.midiOutput.selectOutput(null);
+    selectedMidiOutputId.value = null;
+    midiOutputError.value = null;
+  }
+
+  function setMuteLocalWhenMidiOut(mute: boolean): void {
+    muteLocalWhenMidiOut.value = mute;
+    if (mute && selectedMidiOutputId.value) {
+      engineRuntime.synth.stopAll(false);
+    }
   }
 
   function toggleMockBle(enable?: boolean, asTemporaryDemo = false): void {
@@ -409,6 +517,14 @@ export const useDeviceStore = defineStore('device', () => {
     usbConnected,
     usbDeviceNames,
     usbError,
+    midiOutputPorts,
+    selectedMidiOutputId,
+    midiOutputError,
+    midiOutputScanning,
+    muteLocalWhenMidiOut,
+    isMidiOutputActive,
+    selectedMidiOutputName,
+    hasMidiLoopbackWarning,
     mockBleConnected,
     mockPlaying,
     mockProfile,
@@ -419,6 +535,7 @@ export const useDeviceStore = defineStore('device', () => {
     audioAllowed,
     isWebBleSupported,
     isWebMidiApiSupported,
+    isWebMidiOutSupported,
     activeSource,
     activeSourceLabel,
     hasAnyPianoConnected,
@@ -430,6 +547,10 @@ export const useDeviceStore = defineStore('device', () => {
     disconnectBle,
     connectUsb,
     disconnectUsb,
+    scanMidiOutputs,
+    selectMidiOutput,
+    disconnectMidiOutput,
+    setMuteLocalWhenMidiOut,
     toggleMockBle,
     setMockProfile,
     startMockPlayback,

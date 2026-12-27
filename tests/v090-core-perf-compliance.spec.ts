@@ -1,4 +1,4 @@
-﻿// @vitest-environment jsdom
+// @vitest-environment jsdom
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -550,11 +550,11 @@ describe('v0.9.0 Batch 1: Core Engine, Performance, Offline & Compliance', () =>
     );
 
     const engine = new InstrumentAudioEngine();
-    // 先把主音色设为 percussion 再解锁音频，确认 percussion 0 网络请求直接 ready 并触发 Web Audio 鼓组合成
+    // 先把主音色设为 percussion 再解锁音频，确认 percussion 0 鼓组样本网络请求直接 ready 并触发 Web Audio 鼓组合成（允许混响总线按需预取真实 IR）
     engine.setRouting({ ...DEFAULT_ROUTING_CONFIG, primaryInstrument: 'percussion' });
     engine.unlockSync();
     await new Promise((r) => setTimeout(r, 20));
-    expect(fetchedUrls).toHaveLength(0);
+    expect(fetchedUrls.filter((u) => !u.startsWith('/samples/ir/'))).toHaveLength(0);
     expect(engine.getStatusSnapshot().status).toBe('ready');
     for (let slot = 36; slot < 48; slot++) {
       engine.noteOn(slot, 100);
@@ -593,16 +593,16 @@ describe('v0.9.0 Batch 1: Core Engine, Performance, Offline & Compliance', () =>
     expect(viteSrc).toContain('orange-music-latin-fonts-v1');
     expect(viteSrc).toContain('orange-music-cjk-fonts-v1');
 
-    // 2. 合规文件与版本同步 (1.1.2 / v1.1.2)
+    // 2. 合规文件与版本同步 (1.2.1 / v1.2.1)
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
       private?: boolean;
       license?: string;
     };
     expect(pkg.private).toBeUndefined();
-    expect(pkg.version).toBe('1.1.2');
+    expect(pkg.version).toBe('1.2.1');
     expect(pkg.license).toBe('AGPL-3.0-or-later');
-    expect(APP_CONFIG.version).toBe('v1.1.2');
+    expect(APP_CONFIG.version).toBe('v1.2.1');
 
     expect(existsSync(resolve(ROOT, 'public/LICENSE.txt'))).toBe(true);
     expect(existsSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'))).toBe(true);

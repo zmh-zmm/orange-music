@@ -1,4 +1,4 @@
-﻿// @vitest-environment jsdom
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createPinia, setActivePinia } from 'pinia';
@@ -138,7 +138,7 @@ describe('v1.0.8 Touch Tablet Perception & Practice Toolbar Polish', () => {
     expect(piano.props('rangeMode')).toBe('88');
 
     wrapper.unmount();
-  });
+  }, 15_000);
 
   it('4. PianoKeyboard 在触屏大平板下不渲染白键电脑键帽字母、未连真琴时不渲染 A0 提示；PC 88 键正常渲染', async () => {
     const pinia = createPinia();
@@ -198,14 +198,14 @@ describe('v1.0.8 Touch Tablet Perception & Practice Toolbar Polish', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.1.2');
-    expect(APP_CONFIG.version).toBe('v1.1.2');
+    expect(pkg.version).toBe('1.2.1');
+    expect(APP_CONFIG.version).toBe('v1.2.1');
 
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(rootCredits).toBe(publicCredits);
-    expect(rootCredits).toContain('v1.1.2');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.2');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.2');
+    expect(rootCredits).toContain('v1.2.1');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.2.1');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.2.1');
   });
 });

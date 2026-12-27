@@ -1518,15 +1518,11 @@ onBeforeUnmount(() => {
                 v-for="chip in filterChips"
                 :key="`ed-${chip.id}`"
                 type="button"
-                class="h-10 px-4 rounded-full text-[14px] font-semibold inline-flex items-center gap-1.5 transition-all press-feedback focus-ring"
-                :style="
+                class="h-10 px-4 rounded-full border text-[14px] font-semibold inline-flex items-center gap-1.5 overflow-hidden isolate active:opacity-80 transition-opacity duration-100 focus-ring"
+                :class="
                   activeFilter === chip.id
-                    ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
-                    : {
-                        backgroundColor: 'var(--bg-card)',
-                        boxShadow: 'inset 0 0 0 1px var(--border-card)',
-                        color: 'var(--text-body)',
-                      }
+                    ? 'bg-[var(--brand-primary)] text-white border-transparent'
+                    : 'bg-[var(--bg-card)] text-[var(--text-body)] border-[var(--border-card)]'
                 "
                 @click="activeFilter = chip.id"
               >

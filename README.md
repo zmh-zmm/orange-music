@@ -1,18 +1,18 @@
-# Orange Music (`v1.1.2`)
+# Orange Music (`v1.2.1`)
 
 > **纯前端零后端智能钢琴练琴与多音色工作室（PWA）**  
 > **Pure-Frontend Zero-Backend Smart Piano Practice & Acoustic Studio (PWA)**
 
-Orange Music 将 **零 Vue 依赖的纯 TypeScript 音乐/音频/测评核心引擎（`src/engine/`）** 与 **Vue 3 + Pinia + Tailwind CSS v4 双端自适应界面** 完全解耦：离线自带 3 力度层音乐厅三角钢琴与五声部键盘乐器本地 MP3 真采样、纯算法立体声卷积混响与 Web Audio 合成打击乐、30 首名画馆藏完整古典曲目（Lv.1–Lv.5 每级 5–7 首，含 201 小节长难名曲）、6 门两级分级公版教材、五线谱 / 双手简谱 / 60fps Canvas 瀑布流三视图切换、`.mid` / `.mxl` Web Worker 导入、听音练耳及严格静音的五维盲测评分系统。
+Orange Music 将 **零 Vue 依赖的纯 TypeScript 音乐/音频/测评核心引擎（`src/engine/`）** 与 **Vue 3 + Pinia + Tailwind CSS v4 双端自适应界面** 完全解耦：离线自带 **192 kbps** 3 力度层音乐厅三角钢琴（含 6 音区真实制音毡释键声与踏板共鸣）、**HybridReverb2 实测音乐厅立体声 IR 混响**、FluidR3_GM 17 点加密副音色真采样、Web Audio 合成打击乐、30 首名画馆藏完整古典曲目（Lv.1–Lv.5 每级 5–7 首，含 201 小节长难名曲）、6 门两级分级公版教材、五线谱 / 双手简谱 / 60fps Canvas 瀑布流三视图切换、`.mid` / `.mxl` Web Worker 导入、听音练耳及严格静音的五维盲测评分系统。
 
 ---
 
 ## 核心特性 / Highlights
 
 ### 中文概览
-1. **全本地 3 力度真采样 + 纯算法混响 & 合成鼓组（`src/engine/audio/`）**
-   - 内置 3 力度层音乐厅三角钢琴（移动端及低内存设备智能限制单层以控内存；桌面端后台增强 3 力度层与制音踏板机械共鸣），外加电钢琴、交响暖弦乐、爵士管风琴、温暖钢片琴本地 MP3 采样与 **Web Audio 实时合成打击乐鼓组**；Sampler 驻留池支持 LRU 自动淘汰（上限 2 套）与页面退出释放。
-   - **纯算法双频段卷积混响**：5 档空间预设（干声 / 琴房 / 演播厅 / 音乐厅 / 金色大厅）与 `Warm / Balanced / Bright` 三段 EQ、防破音软限幅、双音色 Layer 与任意分键点 Split。
+1. **全本地 192 kbps 3 力度真采样 + 实测厅堂 IR 混响 & 合成鼓组（`src/engine/audio/`）**
+   - 内置由 Salamander Grand Piano V3 无损 FLAC 重制的 **192 kbps 3 力度层（`v3/v9/v15`）三角大钢琴**（仅 `deviceMemory <= 2 GB` 设备自动降级单层，现代手机/平板全量加载 3 力度层）、6 音区真实制音毡释键采样与踏板机械共鸣，外加由 FluidR3_GM.sf2 无损渲染的 17 点 160 kbps 电钢琴、交响暖弦乐、管风琴、钢片琴本地 MP3 采样与 **Web Audio 实时合成打击乐鼓组**；Sampler 驻留池支持 LRU 自动淘汰（上限 2 套）。
+   - **实测厅堂立体声 IR 混响 + 低音净透母带链**：4 档真实实测 IR（`studio / hall / concert / golden`，CC-BY-SA-4.0，离线/加载前由算法 IR 无缝兜底），前置 `36 Hz` 超低频高通、`230 Hz` 低中频浑浊清理段、湿声 `280 Hz` 高通、`0.4 ms` 瞬态起音、宽松压限（`-4 dB / 1.8:1`）与 `0.94` 软削波。
 2. **三选一谱面引擎与练习辅助（`src/engine/score/`, `PracticeView.vue`）**
    - **五线谱（OSMD SVG `v-show` 保活秒切）/ 双手简谱 / 60fps Canvas 瀑布流** 一键无缝切换，瀑布流与 37 / 88 键琴键 1:1 像素对齐；OSMD 移调同步更新调号。
    - 默认模式即启用 **40 小节滑窗渲染** 与 A-B >32 小节子分页，支持 ±12 半音全链路移调、2 秒未弹柔和脉冲提示、黑键音名标注、隐藏虚拟键盘与 50%–100% 降速。

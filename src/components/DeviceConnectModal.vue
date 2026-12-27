@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Bluetooth, Usb, Radio, Keyboard, CheckCircle2, AlertTriangle } from 'lucide-vue-next';
+import { ref } from 'vue';
+import { Bluetooth, Usb, Radio, Keyboard, CheckCircle2, AlertTriangle, AudioLines } from 'lucide-vue-next';
 import BottomSheet from './ui/BottomSheet.vue';
 import ToggleSwitch from './ui/ToggleSwitch.vue';
 import { useDeviceStore } from '../stores/device';
@@ -17,6 +18,28 @@ function handleToggleMock(enabled: boolean): void {
     enabled ? 'success' : 'info',
     1800
   );
+}
+
+const midiOutScanned = ref(false);
+
+async function handleScanMidiOut(): Promise<void> {
+  await deviceStore.scanMidiOutputs();
+  midiOutScanned.value = true;
+}
+
+function handleSelectMidiOut(portId: string): void {
+  const normalized = portId || null;
+  const ok = deviceStore.selectMidiOutput(normalized);
+  if (normalized && ok) {
+    uiStore.showToast(msg.devices.midiOut.connectedToast, 'success', 1800);
+  } else if (!normalized) {
+    uiStore.showToast(msg.devices.midiOut.disconnectedToast, 'info', 1600);
+  }
+}
+
+function handleDisconnectMidiOut(): void {
+  deviceStore.disconnectMidiOutput();
+  uiStore.showToast(msg.devices.midiOut.disconnectedToast, 'info', 1800);
 }
 </script>
 
@@ -224,6 +247,159 @@ function handleToggleMock(enabled: boolean): void {
           :aria-label="msg.devices.keyboardTitle"
           @update:model-value="deviceStore.setKeyboardEnabled($event)"
         />
+      </div>
+
+      <!-- 5. 外接音源输出（Web MIDI Output / 真 VST 或电钢直通） -->
+      <div
+        data-testid="midi-output-card"
+        class="rounded-2xl p-3.5 lg:p-4 space-y-2.5 border"
+        :style="{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-card)' }"
+      >
+        <div class="flex items-start justify-between gap-2.5 lg:gap-3">
+          <div class="flex items-start gap-2.5 lg:gap-3 min-w-0">
+            <div
+              class="w-9 h-9 lg:w-10 lg:h-10 rounded-xl flex items-center justify-center shrink-0"
+              :style="{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }"
+            >
+              <AudioLines class="w-4 h-4 lg:w-[18px] lg:h-[18px]" />
+            </div>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5 lg:gap-2">
+                <span class="text-[13px] lg:text-[15px] font-semibold text-[var(--text-main)]">
+                  {{ msg.devices.midiOut.title }}
+                </span>
+                <span
+                  v-if="deviceStore.isMidiOutputActive && deviceStore.selectedMidiOutputName"
+                  class="inline-flex items-center gap-1 text-[11px] lg:text-[13px] font-semibold px-2 lg:px-2.5 py-0.5 rounded-full"
+                  :style="{
+                    backgroundColor: 'var(--color-correct-bg)',
+                    color: 'var(--color-correct)',
+                  }"
+                >
+                  <CheckCircle2 class="w-3 h-3 lg:w-3.5 lg:h-3.5" />
+                  {{ deviceStore.selectedMidiOutputName }}
+                </span>
+              </div>
+              <p class="text-xs lg:text-[13.5px] leading-relaxed text-[var(--text-muted)] mt-0.5">
+                {{ msg.devices.midiOut.desc }}
+              </p>
+            </div>
+          </div>
+
+          <button
+            v-if="!deviceStore.isMidiOutputActive"
+            type="button"
+            data-testid="midi-output-scan-btn"
+            :disabled="!deviceStore.isWebMidiOutSupported || deviceStore.midiOutputScanning"
+            class="h-8 px-3 lg:h-10 lg:px-4 rounded-xl text-xs lg:text-[14px] font-semibold shrink-0 disabled:opacity-40 press-feedback focus-ring"
+            :style="{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }"
+            @click="handleScanMidiOut"
+          >
+            {{
+              deviceStore.midiOutputScanning
+                ? msg.devices.midiOut.scanningBtn
+                : msg.devices.midiOut.scanBtn
+            }}
+          </button>
+          <button
+            v-else
+            type="button"
+            data-testid="midi-output-disconnect-btn"
+            class="h-8 px-3 lg:h-10 lg:px-4 rounded-xl text-xs lg:text-[14px] font-semibold shrink-0 press-feedback focus-ring"
+            :style="{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }"
+            @click="handleDisconnectMidiOut"
+          >
+            {{ msg.devices.midiOut.disconnectBtn }}
+          </button>
+        </div>
+
+        <div
+          v-if="!deviceStore.isWebMidiOutSupported"
+          class="flex items-start gap-2 rounded-xl px-3 py-2 text-xs lg:text-[13.5px]"
+          :style="{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }"
+        >
+          <AlertTriangle class="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0 mt-0.5" />
+          <span>{{ msg.devices.midiOut.unsupportedWarning }}</span>
+        </div>
+
+        <template v-else-if="deviceStore.midiOutputPorts.length > 0">
+          <div class="space-y-1">
+            <label
+              for="midi-output-port-select"
+              class="block text-[11.5px] lg:text-[12.5px] font-medium text-[var(--text-body)]"
+            >
+              {{ msg.devices.midiOut.selectLabel }}
+            </label>
+            <select
+              id="midi-output-port-select"
+              data-testid="midi-output-select"
+              :aria-label="msg.devices.midiOut.selectLabel"
+              :value="deviceStore.selectedMidiOutputId ?? ''"
+              class="w-full h-9 lg:h-10 rounded-xl px-2.5 text-xs lg:text-[13.5px] font-medium border focus-ring"
+              :style="{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-card)',
+                color: 'var(--text-main)',
+              }"
+              @change="handleSelectMidiOut(($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">{{ msg.devices.midiOut.selectNone }}</option>
+              <option
+                v-for="port in deviceStore.midiOutputPorts"
+                :key="port.id"
+                :value="port.id"
+              >
+                {{ port.name }}
+              </option>
+            </select>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 pt-1">
+            <div class="min-w-0">
+              <div class="text-xs lg:text-[13.5px] font-medium text-[var(--text-main)]">
+                {{ msg.devices.midiOut.muteLocalLabel }}
+              </div>
+              <p class="text-[11px] lg:text-[12px] text-[var(--text-muted)]">
+                {{ msg.devices.midiOut.muteLocalDesc }}
+              </p>
+            </div>
+            <ToggleSwitch
+              data-testid="midi-output-mute-local-toggle"
+              :model-value="deviceStore.muteLocalWhenMidiOut"
+              :aria-label="msg.devices.midiOut.muteLocalLabel"
+              @update:model-value="deviceStore.setMuteLocalWhenMidiOut($event)"
+            />
+          </div>
+        </template>
+        <p
+          v-else-if="midiOutScanned && !deviceStore.midiOutputError"
+          data-testid="midi-output-empty-hint"
+          class="text-xs lg:text-[13px] text-[var(--text-muted)]"
+        >
+          {{ msg.devices.midiOut.noPortsHint }}
+        </p>
+
+        <div
+          v-if="deviceStore.hasMidiLoopbackWarning"
+          data-testid="midi-output-loopback-warning"
+          class="flex items-start gap-2 rounded-xl px-3 py-2 text-xs lg:text-[13px]"
+          :style="{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }"
+        >
+          <AlertTriangle class="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0 mt-0.5" />
+          <span>{{ msg.devices.midiOut.loopbackWarning }}</span>
+        </div>
+
+        <div
+          v-if="deviceStore.midiOutputError"
+          class="rounded-xl px-3 py-2 text-xs lg:text-[13.5px]"
+          :style="{ backgroundColor: 'var(--color-wrong-bg)', color: 'var(--color-wrong)' }"
+        >
+          {{ deviceStore.midiOutputError }}
+        </div>
+
+        <p class="text-[11px] lg:text-[12px] leading-relaxed text-[var(--text-muted)]">
+          {{ msg.devices.midiOut.vstHint }}
+        </p>
       </div>
     </div>
   </BottomSheet>

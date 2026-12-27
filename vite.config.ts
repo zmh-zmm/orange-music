@@ -211,9 +211,9 @@ export default defineConfig({
             urlPattern: ({ url }) => url.pathname.startsWith('/samples/'),
             handler: 'CacheFirst',
             options: {
-              cacheName: 'orange-music-local-samples-v2',
+              cacheName: 'orange-music-local-samples-v3',
               expiration: {
-                maxEntries: 260,
+                maxEntries: 360,
                 maxAgeSeconds: 60 * 60 * 24 * 90,
               },
               cacheableResponse: {

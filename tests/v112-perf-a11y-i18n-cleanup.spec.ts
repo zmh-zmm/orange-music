@@ -41,7 +41,7 @@ function walkFiles(dir: string, exts: string[]): string[] {
   return out;
 }
 
-describe('v1.1.2 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
+describe('v1.2.0 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     setLocale('zh-CN');
@@ -253,12 +253,12 @@ describe('v1.1.2 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
     expect(manifestJson).not.toContain('pedals/up.mp3');
   });
 
-  it('5. 模块5：全仓版本号同步为 1.1.2 / v1.1.2 且合规文档逐字节一致', () => {
+  it('5. 模块5：全仓版本号同步为 1.2.1 / v1.2.1 且合规文档逐字节一致', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.1.2');
-    expect(APP_CONFIG.version).toBe('v1.1.2');
+    expect(pkg.version).toBe('1.2.1');
+    expect(APP_CONFIG.version).toBe('v1.2.1');
 
     const rootLicense = readFileSync(resolve(ROOT, 'LICENSE'));
     const publicLicense = readFileSync(resolve(ROOT, 'public/LICENSE.txt'));
@@ -267,12 +267,12 @@ describe('v1.1.2 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(publicCredits).toBe(rootCredits);
-    expect(rootCredits).toContain('v1.1.2');
+    expect(rootCredits).toContain('v1.2.1');
 
     expect(readFileSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'), 'utf8')).toContain(
-      'v1.1.2'
+      'v1.2.1'
     );
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.2');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.2');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.2.1');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.2.1');
   });
 });

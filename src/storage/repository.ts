@@ -1,8 +1,14 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { APP_CONFIG } from '../config/app';
 import {
+  DEFAULT_CHANNEL_GAINS,
+  DEFAULT_CUSTOM_EQ_OFFSET,
+  DEFAULT_MECHANICAL_NOISE,
   DEFAULT_MEMORY_PRESETS,
+  type ChannelGainConfig,
+  type CustomEqOffsetConfig,
   type InstrumentPresetConfig,
+  type MechanicalNoiseConfig,
 } from '../config/audio';
 import { BUILTIN_SCORE_CATALOG } from '../data/score-catalog';
 import { GRADED_CURRICULUM } from '../data/curriculum';
@@ -69,6 +75,41 @@ const VALID_REVERB_PRESETS = new Set<ReverbPresetId>([
   'golden',
 ]);
 
+function clampFinite(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(min, Math.min(max, val));
+}
+
+function sanitizeCustomEqOffset(raw: unknown): CustomEqOffsetConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const rec = raw as Partial<CustomEqOffsetConfig>;
+  return {
+    lowDb: clampFinite(rec.lowDb, -6, 6, DEFAULT_CUSTOM_EQ_OFFSET.lowDb),
+    midDb: clampFinite(rec.midDb, -6, 6, DEFAULT_CUSTOM_EQ_OFFSET.midDb),
+    highDb: clampFinite(rec.highDb, -6, 6, DEFAULT_CUSTOM_EQ_OFFSET.highDb),
+  };
+}
+
+function sanitizeChannelGains(raw: unknown): ChannelGainConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const rec = raw as Partial<ChannelGainConfig>;
+  return {
+    primary: clampFinite(rec.primary, 0, 1.5, DEFAULT_CHANNEL_GAINS.primary),
+    secondary: clampFinite(rec.secondary, 0, 1.5, DEFAULT_CHANNEL_GAINS.secondary),
+    track1: clampFinite(rec.track1, 0, 1.5, DEFAULT_CHANNEL_GAINS.track1),
+    track2: clampFinite(rec.track2, 0, 1.5, DEFAULT_CHANNEL_GAINS.track2),
+  };
+}
+
+function sanitizeMechanicalNoise(raw: unknown): MechanicalNoiseConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const rec = raw as Partial<MechanicalNoiseConfig>;
+  return {
+    releaseGain: clampFinite(rec.releaseGain, 0, 1.5, DEFAULT_MECHANICAL_NOISE.releaseGain),
+    pedalGain: clampFinite(rec.pedalGain, 0, 1.5, DEFAULT_MECHANICAL_NOISE.pedalGain),
+  };
+}
+
 export function normalizeInstrumentPresets(
   raw: unknown
 ): InstrumentPresetConfig[] {
@@ -79,6 +120,9 @@ export function normalizeInstrumentPresets(
         const defaults = DEFAULT_MEMORY_PRESETS.find((d) => d.id === item.id);
         if (defaults) {
           const rec = item as Partial<InstrumentPresetConfig>;
+          const customEqOffset = sanitizeCustomEqOffset(rec.customEqOffset);
+          const channelGains = sanitizeChannelGains(rec.channelGains);
+          const mechanicalNoise = sanitizeMechanicalNoise(rec.mechanicalNoise);
           byId.set(item.id, {
             id: defaults.id,
             nameZh:
@@ -131,6 +175,9 @@ export function normalizeInstrumentPresets(
               rec.toneProfile === 'bright'
                 ? rec.toneProfile
                 : defaults.toneProfile,
+            ...(customEqOffset ? { customEqOffset } : {}),
+            ...(channelGains ? { channelGains } : {}),
+            ...(mechanicalNoise ? { mechanicalNoise } : {}),
           });
         }
       }
@@ -399,6 +446,14 @@ function sanitizeImportedInstrumentMeta(raw: unknown): InstrumentArchiveMeta | u
     VALID_TONE_PROFILES.has(meta.toneProfile as PianoToneProfile)
   ) {
     clean.toneProfile = meta.toneProfile as PianoToneProfile;
+  }
+  const eqOffset = sanitizeCustomEqOffset(meta.customEqOffset);
+  if (eqOffset) {
+    clean.customEqOffset = eqOffset;
+  }
+  const chGains = sanitizeChannelGains(meta.channelGains);
+  if (chGains) {
+    clean.channelGains = chGains;
   }
   if (typeof meta.trackCount === 'number' && Number.isFinite(meta.trackCount)) {
     clean.trackCount = Math.max(1, Math.min(2, Math.round(meta.trackCount)));

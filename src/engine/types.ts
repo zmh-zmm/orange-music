@@ -1,4 +1,6 @@
 import type {
+  ChannelGainConfig,
+  CustomEqOffsetConfig,
   InstrumentId,
   PianoToneProfile,
   ReverbPresetId,
@@ -233,6 +235,8 @@ export interface InstrumentArchiveMeta {
   reverbPreset?: ReverbPresetId;
   reverbWet?: number;
   toneProfile?: PianoToneProfile;
+  customEqOffset?: CustomEqOffsetConfig;
+  channelGains?: ChannelGainConfig;
   trackCount?: number;
 }
 

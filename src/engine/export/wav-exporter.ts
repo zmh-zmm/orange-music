@@ -18,7 +18,10 @@ import { schedulePercussionHit } from '../audio/percussion-kit';
 import {
   computePianoReleaseSpec,
   computePlayerStereoPan,
+  resolveVelocityLayerMix,
+  type VelocityLayerId,
 } from '../audio/piano-acoustics';
+import { createSoftClipperCurve } from '../audio/instrument-engine';
 import { generateImpulseResponseData } from '../audio/reverb';
 import { midiToFrequency } from '../audio/synth';
 import { safeFetchArrayBuffer } from '../net/safe-fetch';
@@ -403,16 +406,54 @@ export async function renderRecordingToAudioBuffer(
   const offlineCtx = new OfflineCtx(2, totalFrames, sampleRate);
   onProgress?.(5);
 
-  // 1. Collect exact minimal local sample points needed for pitched instruments
-  const sampleTasks: Array<{ instrument: InstrumentId; midi: number; url: string }> = [];
+  // 1. Collect exact minimal local sample points (supporting multi-velocity layers for grand piano)
+  const sampleTasks: Array<{
+    instrument: InstrumentId;
+    layer: VelocityLayerId | 'base';
+    midi: number;
+    url: string;
+  }> = [];
   const taskKeys = new Set<string>();
   const baseUrl = AUDIO_CONFIG.samplesBaseUrl.endsWith('/')
     ? AUDIO_CONFIG.samplesBaseUrl
     : `${AUDIO_CONFIG.samplesBaseUrl}/`;
 
+  const enqueueTask = (
+    instrument: InstrumentId,
+    layer: VelocityLayerId | 'base',
+    midi: number,
+    url: string
+  ) => {
+    const key = `${instrument}:${layer}:${midi}`;
+    if (taskKeys.has(key)) return;
+    taskKeys.add(key);
+    sampleTasks.push({ instrument, layer, midi, url });
+  };
+
   for (const note of notes) {
     const pack = LOCAL_SAMPLE_PACKS[note.instrument];
-    if (!pack || pack.mode !== 'pitched' || !pack.notes) continue;
+    if (!pack || pack.mode !== 'pitched') continue;
+
+    if (pack.velocityLayers && pack.velocityLayers.length > 0) {
+      const layerIds = pack.velocityLayers.map((l) => l.id);
+      const mix = resolveVelocityLayerMix(note.velocity, layerIds);
+      for (const item of mix) {
+        const layerSpec = pack.velocityLayers.find((l) => l.id === item.layer);
+        if (!layerSpec) continue;
+        const availMidis = Object.keys(layerSpec.notes)
+          .map(Number)
+          .sort((a, b) => a - b);
+        const nearest = findNearestSampleMidi(note.midi, availMidis);
+        if (nearest === null) continue;
+        const file = layerSpec.notes[nearest];
+        if (!file) continue;
+        const prefix = layerSpec.subDir ? `${layerSpec.subDir}/` : '';
+        enqueueTask(note.instrument, item.layer, nearest, `${baseUrl}${pack.id}/${prefix}${file}`);
+      }
+      continue;
+    }
+
+    if (!pack.notes) continue;
     const availMidis = Object.keys(pack.notes)
       .map(Number)
       .sort((a, b) => a - b);
@@ -420,19 +461,13 @@ export async function renderRecordingToAudioBuffer(
     if (nearest === null) continue;
     const file = pack.notes[nearest];
     if (!file) continue;
-    const key = `${note.instrument}:${nearest}`;
-    if (taskKeys.has(key)) continue;
-    taskKeys.add(key);
-    sampleTasks.push({
-      instrument: note.instrument,
-      midi: nearest,
-      url: `${baseUrl}${pack.id}/${file}`,
-    });
+    enqueueTask(note.instrument, 'base', nearest, `${baseUrl}${pack.id}/${file}`);
   }
 
   // 2. Fetch & decode needed samples concurrently (concurrency = 4)
   const decodedSamples = new Map<string, AudioBuffer>();
-  const availableByInstrument = new Map<InstrumentId, number[]>();
+  const availableByInstrumentLayer = new Map<string, number[]>();
+  const availableLayersByInstrument = new Map<InstrumentId, VelocityLayerId[]>();
   let completedTasks = 0;
   let cursor = 0;
 
@@ -450,11 +485,19 @@ export async function renderRecordingToAudioBuffer(
           offlineCtx as unknown as AudioContext,
           arr
         );
-        decodedSamples.set(`${task.instrument}:${task.midi}`, buf);
-        const list = availableByInstrument.get(task.instrument) ?? [];
+        decodedSamples.set(`${task.instrument}:${task.layer}:${task.midi}`, buf);
+        const mapKey = `${task.instrument}:${task.layer}`;
+        const list = availableByInstrumentLayer.get(mapKey) ?? [];
         list.push(task.midi);
-        availableByInstrument.set(task.instrument, list);
-      } catch (err) {
+        availableByInstrumentLayer.set(mapKey, list);
+        if (task.layer !== 'base') {
+          const layers = availableLayersByInstrument.get(task.instrument) ?? [];
+          if (!layers.includes(task.layer)) {
+            layers.push(task.layer);
+            availableLayersByInstrument.set(task.instrument, layers);
+          }
+        }
+      } catch {
         if (signal?.aborted) {
           throw new DOMException('Export cancelled', 'AbortError');
         }
@@ -475,48 +518,78 @@ export async function renderRecordingToAudioBuffer(
   }
   throwIfAborted(signal);
 
-  for (const list of availableByInstrument.values()) {
+  for (const list of availableByInstrumentLayer.values()) {
     list.sort((a, b) => a - b);
   }
 
-  // 3. Build offline audio bus: Instrument Mix -> 3-Band Tone EQ -> Parallel Dry/Wet Algorithmic Reverb -> Compressor -> Destination
+  // 3. Build offline audio bus matching real-time v1.2.0 DSP:
+  //    Mix -> Sub HPF (36Hz) -> LowShelf (165Hz) -> MudCut (230Hz) -> MidPeak (2800Hz) -> HighShelf (7500Hz)
+  //    -> Parallel Dry/Wet Real-IR (fallback Algo-IR) Reverb -> Loose Compressor (-4dB/1.8:1) -> SoftClipper (0.94) -> Destination
   const busInput = offlineCtx.createGain();
   busInput.gain.value = 0.92;
 
   const toneProfile: PianoToneProfile = session.instrumentMeta?.toneProfile ?? 'balanced';
   const eqSpec = PIANO_TONE_PROFILE_EQ[toneProfile] ?? PIANO_TONE_PROFILE_EQ.balanced;
+  const rawEqOffset = session.instrumentMeta?.customEqOffset;
+  const clampDb = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(-6, Math.min(6, v)) : 0;
+  const eqLowOffset = clampDb(rawEqOffset?.lowDb);
+  const eqMidOffset = clampDb(rawEqOffset?.midDb);
+  const eqHighOffset = clampDb(rawEqOffset?.highDb);
+
+  const subHighpass = offlineCtx.createBiquadFilter();
+  subHighpass.type = 'highpass';
+  subHighpass.frequency.setValueAtTime(36, 0);
+  subHighpass.Q.setValueAtTime(0.7, 0);
 
   const toneLowShelf = offlineCtx.createBiquadFilter();
   toneLowShelf.type = 'lowshelf';
   toneLowShelf.frequency.setValueAtTime(165, 0);
-  toneLowShelf.gain.setValueAtTime(eqSpec.lowShelfDb, 0);
+  toneLowShelf.gain.setValueAtTime(eqSpec.lowShelfDb + eqLowOffset, 0);
+
+  const toneMudCut = offlineCtx.createBiquadFilter();
+  toneMudCut.type = 'peaking';
+  toneMudCut.frequency.setValueAtTime(230, 0);
+  toneMudCut.Q.setValueAtTime(1.6, 0);
+  toneMudCut.gain.setValueAtTime(eqSpec.mudCutDb, 0);
 
   const toneMidPeak = offlineCtx.createBiquadFilter();
   toneMidPeak.type = 'peaking';
-  toneMidPeak.frequency.setValueAtTime(3100, 0);
-  toneMidPeak.Q.setValueAtTime(1.4, 0);
-  toneMidPeak.gain.setValueAtTime(eqSpec.midPeakDb, 0);
+  toneMidPeak.frequency.setValueAtTime(2800, 0);
+  toneMidPeak.Q.setValueAtTime(1.1, 0);
+  toneMidPeak.gain.setValueAtTime(eqSpec.midPeakDb + eqMidOffset, 0);
 
   const toneHighShelf = offlineCtx.createBiquadFilter();
   toneHighShelf.type = 'highshelf';
-  toneHighShelf.frequency.setValueAtTime(8200, 0);
-  toneHighShelf.gain.setValueAtTime(eqSpec.highShelfDb, 0);
+  toneHighShelf.frequency.setValueAtTime(7500, 0);
+  toneHighShelf.gain.setValueAtTime(eqSpec.highShelfDb + eqHighOffset, 0);
 
-  busInput.connect(toneLowShelf);
-  toneLowShelf.connect(toneMidPeak);
+  busInput.connect(subHighpass);
+  subHighpass.connect(toneLowShelf);
+  toneLowShelf.connect(toneMudCut);
+  toneMudCut.connect(toneMidPeak);
   toneMidPeak.connect(toneHighShelf);
 
   const compressor = offlineCtx.createDynamicsCompressor();
-  compressor.threshold.setValueAtTime(-10, 0);
-  compressor.knee.setValueAtTime(16, 0);
-  compressor.ratio.setValueAtTime(3.2, 0);
-  compressor.attack.setValueAtTime(0.004, 0);
-  compressor.release.setValueAtTime(0.18, 0);
-  compressor.connect(offlineCtx.destination);
+  compressor.threshold.setValueAtTime(-4, 0);
+  compressor.knee.setValueAtTime(18, 0);
+  compressor.ratio.setValueAtTime(1.8, 0);
+  compressor.attack.setValueAtTime(0.015, 0);
+  compressor.release.setValueAtTime(0.22, 0);
+
+  if (typeof offlineCtx.createWaveShaper === 'function') {
+    const softClipper = offlineCtx.createWaveShaper();
+    softClipper.curve = createSoftClipperCurve();
+    softClipper.oversample = '2x';
+    compressor.connect(softClipper);
+    softClipper.connect(offlineCtx.destination);
+  } else {
+    compressor.connect(offlineCtx.destination);
+  }
 
   const reverbWet = Math.max(
     0,
-    Math.min(0.8, session.instrumentMeta?.reverbWet ?? (reverbPreset === 'dry' ? 0 : 0.22))
+    Math.min(0.8, session.instrumentMeta?.reverbWet ?? (reverbPreset === 'dry' ? 0 : 0.18))
   );
 
   const dryGain = offlineCtx.createGain();
@@ -526,23 +599,42 @@ export async function renderRecordingToAudioBuffer(
   dryGain.connect(compressor);
 
   if (!isDry) {
-    const irData = generateImpulseResponseData(sampleRate, reverbPreset);
-    if (irData) {
-      const irBuf = offlineCtx.createBuffer(2, irData.left.length, irData.sampleRate);
-      irBuf.copyToChannel(irData.left, 0);
-      irBuf.copyToChannel(irData.right, 1);
+    let irBuf: AudioBuffer | null = null;
+    try {
+      const irArr = await safeFetchArrayBuffer(`${baseUrl}ir/${reverbPreset}.mp3`, {
+        timeoutMs: 8000,
+        signal,
+      });
+      throwIfAborted(signal);
+      irBuf = await decodeAudioBufferCompat(offlineCtx as unknown as AudioContext, irArr);
+    } catch {
+      if (signal?.aborted) {
+        throw new DOMException('Export cancelled', 'AbortError');
+      }
+      // Seamless fallback to algorithmic IR if real hall IR is unavailable
+    }
 
+    if (!irBuf) {
+      const irData = generateImpulseResponseData(sampleRate, reverbPreset);
+      if (irData) {
+        irBuf = offlineCtx.createBuffer(2, irData.left.length, irData.sampleRate);
+        irBuf.copyToChannel(irData.left, 0);
+        irBuf.copyToChannel(irData.right, 1);
+      }
+    }
+
+    if (irBuf) {
       const convolver = offlineCtx.createConvolver();
       convolver.buffer = irBuf;
 
       const hpf = offlineCtx.createBiquadFilter();
       hpf.type = 'highpass';
-      hpf.frequency.setValueAtTime(135, 0);
+      hpf.frequency.setValueAtTime(280, 0);
       hpf.Q.value = 0.7;
 
       const lpf = offlineCtx.createBiquadFilter();
       lpf.type = 'lowpass';
-      lpf.frequency.setValueAtTime(5200, 0);
+      lpf.frequency.setValueAtTime(6200, 0);
       lpf.Q.value = 0.6;
 
       const wetGain = offlineCtx.createGain();
@@ -556,72 +648,126 @@ export async function renderRecordingToAudioBuffer(
     }
   }
 
-  // 4. Schedule all resolved notes
+  // 4. Schedule all resolved notes (supporting equal-power multi-velocity mix & studio mixer channelGains)
   const noiseBuffer = createOfflineNoiseBuffer(offlineCtx);
   const maxAudioEnd = totalSec - 0.02;
+  const rawChGains = session.instrumentMeta?.channelGains;
+  const clampCh = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1.5, v)) : 1;
+  const chGains = rawChGains
+    ? {
+        primary: clampCh(rawChGains.primary),
+        secondary: clampCh(rawChGains.secondary),
+        track1: clampCh(rawChGains.track1),
+        track2: clampCh(rawChGains.track2),
+      }
+    : null;
 
   for (let i = 0; i < notes.length; i++) {
-    const note = notes[i];
-    const availMidis = availableByInstrument.get(note.instrument);
-    const nearest = availMidis ? findNearestSampleMidi(note.midi, availMidis) : null;
-    const sampleBuf = nearest !== null ? decodedSamples.get(`${note.instrument}:${nearest}`) : null;
+    const rawNote = notes[i];
+    const chMul = chGains
+      ? (!rawNote.voiceRole || rawNote.voiceRole === 'primary'
+          ? chGains.primary
+          : chGains.secondary) * (rawNote.trackId === 2 ? chGains.track2 : chGains.track1)
+      : 1;
+    if (chMul <= 0.0001) continue;
+    const note = chMul === 1 ? rawNote : { ...rawNote, gainScale: rawNote.gainScale * chMul };
+    const parts: Array<{ buffer: AudioBuffer; playbackRate: number; weight: number }> = [];
+    const availLayers = availableLayersByInstrument.get(note.instrument) ?? [];
+    let hasMultiVelocity = false;
 
-    if (!sampleBuf || nearest === null) {
+    if (availLayers.length > 0) {
+      hasMultiVelocity = availLayers.length >= 2;
+      const mix = resolveVelocityLayerMix(note.velocity, availLayers);
+      for (const item of mix) {
+        const layerMidis = availableByInstrumentLayer.get(`${note.instrument}:${item.layer}`);
+        const nearest = layerMidis ? findNearestSampleMidi(note.midi, layerMidis) : null;
+        const buf =
+          nearest !== null
+            ? decodedSamples.get(`${note.instrument}:${item.layer}:${nearest}`)
+            : null;
+        if (buf && nearest !== null) {
+          parts.push({
+            buffer: buf,
+            playbackRate: computePitchPlaybackRate(note.midi, nearest),
+            weight: item.weight,
+          });
+        }
+      }
+    } else {
+      const baseMidis = availableByInstrumentLayer.get(`${note.instrument}:base`);
+      const nearest = baseMidis ? findNearestSampleMidi(note.midi, baseMidis) : null;
+      const buf =
+        nearest !== null ? decodedSamples.get(`${note.instrument}:base:${nearest}`) : null;
+      if (buf && nearest !== null) {
+        parts.push({
+          buffer: buf,
+          playbackRate: computePitchPlaybackRate(note.midi, nearest),
+          weight: 1,
+        });
+      }
+    }
+
+    if (parts.length === 0) {
       scheduleOfflineFallbackVoice(offlineCtx, busInput, note, noiseBuffer);
       continue;
     }
-
-    const src = offlineCtx.createBufferSource();
-    src.buffer = sampleBuf;
-    const playbackRate = computePitchPlaybackRate(note.midi, nearest);
-    src.playbackRate.setValueAtTime(playbackRate, note.startSec);
 
     const gainScale = getInstrumentGainScale(note.instrument) * note.gainScale;
     const { gain: velGain, cutoffHz } = computeVelocityGainAndCutoff(
       note.velocity,
       gainScale,
-      false
+      hasMultiVelocity,
+      note.midi
     );
-
-    const filter = offlineCtx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(cutoffHz, note.startSec);
-
-    const env = offlineCtx.createGain();
-    env.gain.setValueAtTime(0.0001, note.startSec);
-    env.gain.linearRampToValueAtTime(velGain, note.startSec + 0.005);
-
     const relSpec = computePianoReleaseSpec(note.midi, note.instrument === 'grand_piano');
-    const naturalEnd = note.startSec + sampleBuf.duration / Math.max(0.1, playbackRate);
 
-    if (relSpec.undamped) {
-      const fadeEnd = Math.min(maxAudioEnd, naturalEnd);
-      const fadeStart = Math.max(note.releaseSec, fadeEnd - 0.25);
-      if (fadeEnd > fadeStart) {
-        env.gain.setValueAtTime(velGain, fadeStart);
-        env.gain.exponentialRampToValueAtTime(0.0001, fadeEnd);
+    for (const part of parts) {
+      const src = offlineCtx.createBufferSource();
+      src.buffer = part.buffer;
+      src.playbackRate.setValueAtTime(part.playbackRate, note.startSec);
+
+      const filter = offlineCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(cutoffHz, note.startSec);
+      filter.Q.setValueAtTime(0.52, note.startSec);
+
+      const partGain = Math.max(0.005, velGain * part.weight);
+      const env = offlineCtx.createGain();
+      env.gain.setValueAtTime(0.0001, note.startSec);
+      env.gain.linearRampToValueAtTime(partGain, note.startSec + 0.0004);
+
+      const naturalEnd = note.startSec + part.buffer.duration / Math.max(0.1, part.playbackRate);
+
+      if (relSpec.undamped) {
+        const fadeEnd = Math.min(maxAudioEnd, naturalEnd);
+        const fadeStart = Math.max(note.releaseSec, fadeEnd - 0.25);
+        if (fadeEnd > fadeStart) {
+          env.gain.setValueAtTime(partGain, fadeStart);
+          env.gain.exponentialRampToValueAtTime(0.0001, fadeEnd);
+        }
+        src.start(note.startSec);
+        src.stop(Math.min(maxAudioEnd, fadeEnd + 0.02));
+      } else {
+        const releaseDur = Math.max(0.14, relSpec.releaseSec);
+        const releaseEnd = Math.min(maxAudioEnd, note.releaseSec + releaseDur);
+        env.gain.setValueAtTime(partGain, note.releaseSec);
+        env.gain.exponentialRampToValueAtTime(0.0001, Math.max(note.releaseSec + 0.02, releaseEnd));
+        src.start(note.startSec);
+        src.stop(Math.min(maxAudioEnd, releaseEnd + 0.03));
       }
-      src.start(note.startSec);
-      src.stop(Math.min(maxAudioEnd, fadeEnd + 0.02));
-    } else {
-      const releaseDur = Math.max(0.14, relSpec.releaseSec);
-      const releaseEnd = Math.min(maxAudioEnd, note.releaseSec + releaseDur);
-      env.gain.setValueAtTime(velGain, note.releaseSec);
-      env.gain.exponentialRampToValueAtTime(0.0001, Math.max(note.releaseSec + 0.02, releaseEnd));
-      src.start(note.startSec);
-      src.stop(Math.min(maxAudioEnd, releaseEnd + 0.03));
-    }
 
-    src.connect(filter);
-    filter.connect(env);
+      src.connect(filter);
+      filter.connect(env);
 
-    if (typeof offlineCtx.createStereoPanner === 'function') {
-      const panner = offlineCtx.createStereoPanner();
-      panner.pan.setValueAtTime(computePlayerStereoPan(note.midi), note.startSec);
-      env.connect(panner);
-      panner.connect(busInput);
-    } else {
-      env.connect(busInput);
+      if (typeof offlineCtx.createStereoPanner === 'function') {
+        const panner = offlineCtx.createStereoPanner();
+        panner.pan.setValueAtTime(computePlayerStereoPan(note.midi), note.startSec);
+        env.connect(panner);
+        panner.connect(busInput);
+      } else {
+        env.connect(busInput);
+      }
     }
   }
 

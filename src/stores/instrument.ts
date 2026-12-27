@@ -2,11 +2,17 @@ import { defineStore } from 'pinia';
 import { ref, shallowRef } from 'vue';
 import { APP_CONFIG } from '../config/app';
 import {
+  DEFAULT_CHANNEL_GAINS,
+  DEFAULT_CUSTOM_EQ_OFFSET,
+  DEFAULT_MECHANICAL_NOISE,
   DEFAULT_MEMORY_PRESETS,
   REVERB_PRESETS,
   type AudioEngineLoadStatus,
+  type ChannelGainConfig,
+  type CustomEqOffsetConfig,
   type InstrumentId,
   type InstrumentPresetConfig,
+  type MechanicalNoiseConfig,
   type MemoryPresetId,
   type PianoToneProfile,
   type ReverbPresetId,
@@ -42,6 +48,9 @@ interface StoredStudioPatch {
   reverbPreset: ReverbPresetId;
   reverbWet: number;
   toneProfile?: PianoToneProfile;
+  customEqOffset?: CustomEqOffsetConfig;
+  channelGains?: ChannelGainConfig;
+  mechanicalNoise?: MechanicalNoiseConfig;
 }
 
 interface RecordedPatchSnapshot {
@@ -49,10 +58,44 @@ interface RecordedPatchSnapshot {
   reverbPreset: ReverbPresetId;
   reverbWet: number;
   toneProfile: PianoToneProfile;
+  customEqOffset: CustomEqOffsetConfig;
+  channelGains: ChannelGainConfig;
 }
 
 function normalizeToneProfile(val: unknown): PianoToneProfile {
   return val === 'warm' || val === 'bright' ? val : 'balanced';
+}
+
+function clampNum(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(min, Math.min(max, val));
+}
+
+function normalizeCustomEqOffset(val: unknown): CustomEqOffsetConfig {
+  const rec = val && typeof val === 'object' ? (val as Partial<CustomEqOffsetConfig>) : {};
+  return {
+    lowDb: clampNum(rec.lowDb, -6, 6, DEFAULT_CUSTOM_EQ_OFFSET.lowDb),
+    midDb: clampNum(rec.midDb, -6, 6, DEFAULT_CUSTOM_EQ_OFFSET.midDb),
+    highDb: clampNum(rec.highDb, -6, 6, DEFAULT_CUSTOM_EQ_OFFSET.highDb),
+  };
+}
+
+function normalizeChannelGains(val: unknown): ChannelGainConfig {
+  const rec = val && typeof val === 'object' ? (val as Partial<ChannelGainConfig>) : {};
+  return {
+    primary: clampNum(rec.primary, 0, 1.5, DEFAULT_CHANNEL_GAINS.primary),
+    secondary: clampNum(rec.secondary, 0, 1.5, DEFAULT_CHANNEL_GAINS.secondary),
+    track1: clampNum(rec.track1, 0, 1.5, DEFAULT_CHANNEL_GAINS.track1),
+    track2: clampNum(rec.track2, 0, 1.5, DEFAULT_CHANNEL_GAINS.track2),
+  };
+}
+
+function normalizeMechanicalNoise(val: unknown): MechanicalNoiseConfig {
+  const rec = val && typeof val === 'object' ? (val as Partial<MechanicalNoiseConfig>) : {};
+  return {
+    releaseGain: clampNum(rec.releaseGain, 0, 1.5, DEFAULT_MECHANICAL_NOISE.releaseGain),
+    pedalGain: clampNum(rec.pedalGain, 0, 1.5, DEFAULT_MECHANICAL_NOISE.pedalGain),
+  };
 }
 
 function readStoredPatch(): StoredStudioPatch | null {
@@ -68,6 +111,9 @@ function readStoredPatch(): StoredStudioPatch | null {
       reverbPreset: parsed.reverbPreset,
       reverbWet: typeof parsed.reverbWet === 'number' ? parsed.reverbWet : 0.22,
       toneProfile: normalizeToneProfile(parsed.toneProfile),
+      customEqOffset: normalizeCustomEqOffset(parsed.customEqOffset),
+      channelGains: normalizeChannelGains(parsed.channelGains),
+      mechanicalNoise: normalizeMechanicalNoise(parsed.mechanicalNoise),
     };
   } catch {
     return null;
@@ -84,6 +130,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
   const lastSpatialReverbPreset = ref<ReverbPresetId>('studio');
   const reverbWet = ref<number>(0.22);
   const toneProfile = ref<PianoToneProfile>('balanced');
+  const customEqOffset = ref<CustomEqOffsetConfig>({ ...DEFAULT_CUSTOM_EQ_OFFSET });
+  const channelGains = ref<ChannelGainConfig>({ ...DEFAULT_CHANNEL_GAINS });
+  const mechanicalNoise = ref<MechanicalNoiseConfig>({ ...DEFAULT_MECHANICAL_NOISE });
 
   const presets = ref<InstrumentPresetConfig[]>(
     DEFAULT_MEMORY_PRESETS.map((p) => ({ ...p }))
@@ -128,6 +177,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
         reverbPreset: reverbPreset.value,
         reverbWet: reverbWet.value,
         toneProfile: toneProfile.value,
+        customEqOffset: { ...customEqOffset.value },
+        channelGains: { ...channelGains.value },
+        mechanicalNoise: { ...mechanicalNoise.value },
       };
       localStorage.setItem(ACTIVE_PATCH_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -140,6 +192,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
     engineRuntime.instrument.setRouting(routing.value);
     engineRuntime.instrument.setReverb(reverbPreset.value, reverbWet.value);
     engineRuntime.instrument.setToneProfile(toneProfile.value);
+    engineRuntime.instrument.setCustomEqOffset(customEqOffset.value);
+    engineRuntime.instrument.setChannelGains(channelGains.value);
+    engineRuntime.instrument.setMechanicalNoiseLevels(mechanicalNoise.value);
     persistActivePatch();
   }
 
@@ -234,6 +289,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
         }
         reverbWet.value = storedPatch.reverbWet;
         toneProfile.value = normalizeToneProfile(storedPatch.toneProfile);
+        customEqOffset.value = normalizeCustomEqOffset(storedPatch.customEqOffset);
+        channelGains.value = normalizeChannelGains(storedPatch.channelGains);
+        mechanicalNoise.value = normalizeMechanicalNoise(storedPatch.mechanicalNoise);
         activePresetId.value = storedPatch.activePresetId;
       }
       applyRoutingAndReverbToEngine();
@@ -275,6 +333,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
     lastSpatialReverbPreset.value = 'studio';
     reverbWet.value = 0.22;
     toneProfile.value = 'balanced';
+    customEqOffset.value = { ...DEFAULT_CUSTOM_EQ_OFFSET };
+    channelGains.value = { ...DEFAULT_CHANNEL_GAINS };
+    mechanicalNoise.value = { ...DEFAULT_MECHANICAL_NOISE };
     presets.value = DEFAULT_MEMORY_PRESETS.map((p) => ({ ...p }));
     activePresetId.value = 'M1';
     initialized.value = false;
@@ -293,6 +354,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
     engineRuntime.instrument.setRouting(routing.value);
     engineRuntime.instrument.setReverb(reverbPreset.value, reverbWet.value);
     engineRuntime.instrument.setToneProfile(toneProfile.value);
+    engineRuntime.instrument.setCustomEqOffset(customEqOffset.value);
+    engineRuntime.instrument.setChannelGains(channelGains.value);
+    engineRuntime.instrument.setMechanicalNoiseLevels(mechanicalNoise.value);
   }
 
   async function reloadFromStorage(): Promise<void> {
@@ -372,6 +436,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
     }
     reverbWet.value = cfg.reverbWet;
     toneProfile.value = normalizeToneProfile(cfg.toneProfile);
+    customEqOffset.value = normalizeCustomEqOffset(cfg.customEqOffset);
+    channelGains.value = normalizeChannelGains(cfg.channelGains);
+    mechanicalNoise.value = normalizeMechanicalNoise(cfg.mechanicalNoise);
     applyRoutingAndReverbToEngine();
     if (preview && !engineRuntime.instrument.isMuted()) {
       engineRuntime.instrument.unlockSync();
@@ -403,6 +470,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
       reverbPreset: reverbPreset.value,
       reverbWet: reverbWet.value,
       toneProfile: toneProfile.value,
+      customEqOffset: { ...customEqOffset.value },
+      channelGains: { ...channelGains.value },
+      mechanicalNoise: { ...mechanicalNoise.value },
     };
     const nextList = [...presets.value];
     nextList[currentIdx] = updated;
@@ -516,6 +586,54 @@ export const useInstrumentStore = defineStore('instrument', () => {
     persistActivePatch();
   }
 
+  function setCustomEqOffset(partial: Partial<CustomEqOffsetConfig>): void {
+    activePresetId.value = null;
+    const next: CustomEqOffsetConfig = {
+      lowDb: clampNum(partial.lowDb ?? customEqOffset.value.lowDb, -6, 6, customEqOffset.value.lowDb),
+      midDb: clampNum(partial.midDb ?? customEqOffset.value.midDb, -6, 6, customEqOffset.value.midDb),
+      highDb: clampNum(partial.highDb ?? customEqOffset.value.highDb, -6, 6, customEqOffset.value.highDb),
+    };
+    customEqOffset.value = next;
+    engineRuntime.instrument.setCustomEqOffset(next);
+    persistActivePatch();
+  }
+
+  function resetCustomEqOffset(): void {
+    activePresetId.value = null;
+    customEqOffset.value = { ...DEFAULT_CUSTOM_EQ_OFFSET };
+    engineRuntime.instrument.setCustomEqOffset(customEqOffset.value);
+    persistActivePatch();
+  }
+
+  function setChannelGain(channel: keyof ChannelGainConfig, value: number): void {
+    activePresetId.value = null;
+    const clamped = clampNum(value, 0, 1.5, channelGains.value[channel]);
+    const next: ChannelGainConfig = { ...channelGains.value, [channel]: clamped };
+    channelGains.value = next;
+    engineRuntime.instrument.setChannelGains({ [channel]: clamped });
+    persistActivePatch();
+  }
+
+  function setMechanicalNoiseLevel(key: keyof MechanicalNoiseConfig, value: number): void {
+    activePresetId.value = null;
+    const clamped = clampNum(value, 0, 1.5, mechanicalNoise.value[key]);
+    const next: MechanicalNoiseConfig = { ...mechanicalNoise.value, [key]: clamped };
+    mechanicalNoise.value = next;
+    engineRuntime.instrument.setMechanicalNoiseLevels({ [key]: clamped });
+    persistActivePatch();
+  }
+
+  function resetMixerParams(): void {
+    activePresetId.value = null;
+    customEqOffset.value = { ...DEFAULT_CUSTOM_EQ_OFFSET };
+    channelGains.value = { ...DEFAULT_CHANNEL_GAINS };
+    mechanicalNoise.value = { ...DEFAULT_MECHANICAL_NOISE };
+    engineRuntime.instrument.setCustomEqOffset(customEqOffset.value);
+    engineRuntime.instrument.setChannelGains(channelGains.value);
+    engineRuntime.instrument.setMechanicalNoiseLevels(mechanicalNoise.value);
+    persistActivePatch();
+  }
+
   async function startTrackRecord(id: DualTrackId): Promise<void> {
     if (isPlayingBack.value) {
       stopCombinedPlayback();
@@ -532,6 +650,8 @@ export const useInstrumentStore = defineStore('instrument', () => {
       reverbPreset: reverbPreset.value,
       reverbWet: reverbWet.value,
       toneProfile: toneProfile.value,
+      customEqOffset: { ...customEqOffset.value },
+      channelGains: { ...channelGains.value },
     };
 
     // T2 叠录前预加载 T1 涉及的全部真采样乐器，防止 LRU 降级为合成器
@@ -667,12 +787,16 @@ export const useInstrumentStore = defineStore('instrument', () => {
             reverbPreset: snap.reverbPreset,
             reverbWet: snap.reverbWet,
             toneProfile: snap.toneProfile,
+            customEqOffset: { ...snap.customEqOffset },
+            channelGains: { ...snap.channelGains },
           }
         : {
             ...routing.value,
             reverbPreset: reverbPreset.value,
             reverbWet: reverbWet.value,
             toneProfile: toneProfile.value,
+            customEqOffset: { ...customEqOffset.value },
+            channelGains: { ...channelGains.value },
           },
       resolveSourceMidi()
     );
@@ -686,6 +810,9 @@ export const useInstrumentStore = defineStore('instrument', () => {
     lastSpatialReverbPreset,
     reverbWet,
     toneProfile,
+    customEqOffset,
+    channelGains,
+    mechanicalNoise,
     presets,
     activePresetId,
     sampleStatus,
@@ -718,6 +845,11 @@ export const useInstrumentStore = defineStore('instrument', () => {
     setReverbPreset,
     setReverbWet,
     setToneProfile,
+    setCustomEqOffset,
+    resetCustomEqOffset,
+    setChannelGain,
+    setMechanicalNoiseLevel,
+    resetMixerParams,
     startTrackRecord,
     stopTrackRecord,
     toggleTrackMute,

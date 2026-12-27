@@ -1554,17 +1554,17 @@ onBeforeUnmount(() => {
         <!-- 顶部 3 组快捷筛选分段（大幅减少长弹窗滚动） -->
         <div
           data-testid="practice-params-group-tabs"
-          class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+          class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
         >
           <button
             v-for="tab in paramsSectionTabs"
             :key="tab.id"
             type="button"
-            class="h-8 px-3 rounded-full text-[12px] lg:text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors press-feedback focus-ring"
-            :style="
+            class="h-8 px-3 rounded-full border text-[12px] lg:text-[13px] font-semibold whitespace-nowrap shrink-0 overflow-hidden isolate active:opacity-80 transition-opacity duration-100 focus-ring"
+            :class="
               paramsSectionFilter === tab.id
-                ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
-                : subtleActionBtnStyle
+                ? 'bg-[var(--brand-primary)] text-white border-transparent'
+                : 'bg-[var(--bg-subtle)] text-[var(--text-body)] border-transparent'
             "
             @click="paramsSectionFilter = tab.id"
           >

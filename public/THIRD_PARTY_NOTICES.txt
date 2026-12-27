@@ -1,5 +1,5 @@
 ================================================================================
-ORANGE MUSIC v1.1.2 — THIRD-PARTY SOFTWARE, AUDIO, SCORE & FONT NOTICES
+ORANGE MUSIC v1.2.1 — THIRD-PARTY SOFTWARE, AUDIO, SCORE & FONT NOTICES
 ================================================================================
 
 Orange Music Copyright (c) 2026 Orange Music Contributors
@@ -18,21 +18,38 @@ scores, public-domain artwork, and webfont packages bundled with Orange Music.
     Author / Copyright: Copyright (c) Alexander Holm
     License: Creative Commons Attribution 3.0 Unported (CC-BY 3.0)
     License URL: https://creativecommons.org/licenses/by/3.0/
-    Scope: 29-point minor-third MP3 multi-samples across 3 velocity layers
-           (soft / medium / loud) + damper pedal recordings under
-           /samples/grand_piano/. Converted via @audio-samples/piano-mp3-velocity4,
-           velocity9, velocity14, and @audio-samples/piano-mp3-pedals.
+    Source: https://github.com/sfzinstruments/SalamanderGrandPiano (lossless FLAC)
+    Scope: 29-point minor-third 192 kbps 44.1 kHz stereo MP3 multi-samples across
+           3 high-contrast velocity layers (soft=v3 / medium=v9 / loud=v15),
+           6 damper-felt release samples (release/C1..C6.mp3 from rel4..rel64),
+           and damper pedal down-press resonance (pedals/down.mp3 from pedalD1).
 
-(b) FluidR3_GM SoundFont Extracts (MIT License)
-    Author / Copyright: Copyright (c) Frank Wen (extracted via midi-js-soundfonts)
+(b) HybridReverb2 Impulse Response Database (CC-BY-SA 4.0)
+    Author / Copyright: Prof. Dr.-Ing. Rainer Martin & Dr.-Ing. Christian Borss,
+                        Institute of Communication Acoustics, Ruhr Universitat Bochum
+    License: Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA 4.0)
+    License URL: https://creativecommons.org/licenses/by-sa/4.0/
+    Source: https://github.com/jpcima/HybridReverb2-impulse-response-database
+    Scope: 4 true-stereo measured music room/hall IRs encoded to 192 kbps 44.1 kHz
+           stereo MP3 under /samples/ir/:
+           - studio.mp3  (studio/music/2m, left_fl + right_fr, 0.95s)
+           - hall.mp3    (small_concert_hall/music/2m, left_fl + right_fr, 1.55s)
+           - concert.mp3 (large_concert_hall/music/4m, left_fl + right_fr, 2.20s)
+           - golden.mp3  (huge_concert_hall/music/8m, left_fl + right_fr, 2.69s)
+
+(c) FluidR3_GM SoundFont Extracts (MIT License)
+    Author / Copyright: Copyright (c) Frank Wen
     License: MIT License
-    Scope: /samples/{electric_piano,strings,organ,celesta}/*.mp3
+    Scope: 17-point minor-third (C2-C6) 160 kbps 44.1 kHz stereo MP3 renders from
+           FluidR3_GM.sf2 via FluidSynth under
+           /samples/{electric_piano,strings,organ,celesta}/*.mp3
 
-(c) Built-in Algorithmic Hall Reverb & Web Audio Synthesized Drum Kit
+(d) Built-in Algorithmic Hall Reverb Fallback & Web Audio Synthesized Drum Kit
     Author / Copyright: Copyright (c) 2026 Orange Music Contributors (AGPL-3.0)
     Scope: src/engine/audio/reverb.ts & src/engine/audio/synth.ts
-    Note: Generated purely in TypeScript/Web Audio at runtime; zero third-party
-          IR audio files or external drum samples are bundled.
+    Note: Algorithmic IR serves as instant/offline fallback for real hall IRs;
+          drum kit is generated purely in TypeScript/Web Audio with zero external
+          drum MP3 files.
 
 --------------------------------------------------------------------------------
 2. THIRD-PARTY SOFTWARE PACKAGES (RUNTIME & BUILD)

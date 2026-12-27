@@ -24,6 +24,7 @@ export type MemoryPresetId = 'M1' | 'M2' | 'M3' | 'M4';
 export interface ToneProfileEqSpec {
   id: PianoToneProfile;
   lowShelfDb: number;
+  mudCutDb: number;
   midPeakDb: number;
   highShelfDb: number;
 }
@@ -45,6 +46,42 @@ export interface ReverbPresetSpec {
   earlyMix: number;
 }
 
+export interface CustomEqOffsetConfig {
+  lowDb: number;
+  midDb: number;
+  highDb: number;
+}
+
+export interface ChannelGainConfig {
+  primary: number;
+  secondary: number;
+  track1: number;
+  track2: number;
+}
+
+export interface MechanicalNoiseConfig {
+  releaseGain: number;
+  pedalGain: number;
+}
+
+export const DEFAULT_CUSTOM_EQ_OFFSET: CustomEqOffsetConfig = {
+  lowDb: 0,
+  midDb: 0,
+  highDb: 0,
+};
+
+export const DEFAULT_CHANNEL_GAINS: ChannelGainConfig = {
+  primary: 1,
+  secondary: 1,
+  track1: 1,
+  track2: 1,
+};
+
+export const DEFAULT_MECHANICAL_NOISE: MechanicalNoiseConfig = {
+  releaseGain: 0.55,
+  pedalGain: 0.5,
+};
+
 export interface InstrumentPresetConfig {
   id: MemoryPresetId;
   nameZh: string;
@@ -59,6 +96,9 @@ export interface InstrumentPresetConfig {
   reverbPreset: ReverbPresetId;
   reverbWet: number;
   toneProfile?: PianoToneProfile;
+  customEqOffset?: CustomEqOffsetConfig;
+  channelGains?: ChannelGainConfig;
+  mechanicalNoise?: MechanicalNoiseConfig;
 }
 
 export const AUDIO_CONFIG = {
@@ -69,9 +109,9 @@ export const AUDIO_CONFIG = {
 };
 
 export const PIANO_TONE_PROFILE_EQ: Record<PianoToneProfile, ToneProfileEqSpec> = {
-  warm: { id: 'warm', lowShelfDb: 2.6, midPeakDb: -2.2, highShelfDb: -1.8 },
-  balanced: { id: 'balanced', lowShelfDb: 1.4, midPeakDb: -1.2, highShelfDb: 0.8 },
-  bright: { id: 'bright', lowShelfDb: 0.4, midPeakDb: 0.4, highShelfDb: 2.6 },
+  warm: { id: 'warm', lowShelfDb: 0.6, mudCutDb: -0.8, midPeakDb: -0.6, highShelfDb: -2.0 },
+  balanced: { id: 'balanced', lowShelfDb: 0.0, mudCutDb: -1.2, midPeakDb: 0.4, highShelfDb: 0.5 },
+  bright: { id: 'bright', lowShelfDb: -0.4, mudCutDb: -1.6, midPeakDb: 1.2, highShelfDb: 2.2 },
 };
 
 const GRAND_PIANO_LAYER_NOTES: Record<number, string> = {
@@ -110,6 +150,35 @@ const GRAND_PIANO_MEDIUM_FALLBACK_NOTES: Record<number, string> = Object.fromEnt
   Object.entries(GRAND_PIANO_LAYER_NOTES).map(([midi, file]) => [midi, `medium/${file}`])
 );
 
+const GRAND_PIANO_RELEASE_NOTES: Record<number, string> = {
+  24: 'release/C1.mp3',
+  36: 'release/C2.mp3',
+  48: 'release/C3.mp3',
+  60: 'release/C4.mp3',
+  72: 'release/C5.mp3',
+  84: 'release/C6.mp3',
+};
+
+const SECONDARY_MINOR_THIRD_NOTES: Record<number, string> = {
+  36: 'C2.mp3',
+  39: 'Eb2.mp3',
+  42: 'Gb2.mp3',
+  45: 'A2.mp3',
+  48: 'C3.mp3',
+  51: 'Eb3.mp3',
+  54: 'Gb3.mp3',
+  57: 'A3.mp3',
+  60: 'C4.mp3',
+  63: 'Eb4.mp3',
+  66: 'Gb4.mp3',
+  69: 'A4.mp3',
+  72: 'C5.mp3',
+  75: 'Eb5.mp3',
+  78: 'Gb5.mp3',
+  81: 'A5.mp3',
+  84: 'C6.mp3',
+};
+
 const GRAND_PIANO_DEFAULT_LAYER: VelocityLayerId = 'medium';
 
 export const LOCAL_SAMPLE_PACKS: Record<InstrumentId, LocalSamplePackSpec> = {
@@ -124,6 +193,7 @@ export const LOCAL_SAMPLE_PACKS: Record<InstrumentId, LocalSamplePackSpec> = {
       { id: 'medium', subDir: 'medium', notes: GRAND_PIANO_LAYER_NOTES },
       { id: 'loud', subDir: 'loud', notes: GRAND_PIANO_LAYER_NOTES },
     ],
+    releaseSamples: GRAND_PIANO_RELEASE_NOTES,
     pedals: {
       down: 'pedals/down.mp3',
     },
@@ -132,65 +202,25 @@ export const LOCAL_SAMPLE_PACKS: Record<InstrumentId, LocalSamplePackSpec> = {
     id: 'electric_piano',
     mode: 'pitched',
     supportsSustain: true,
-    notes: {
-      36: 'C2.mp3',
-      42: 'Gb2.mp3',
-      48: 'C3.mp3',
-      54: 'Gb3.mp3',
-      60: 'C4.mp3',
-      66: 'Gb4.mp3',
-      72: 'C5.mp3',
-      78: 'Gb5.mp3',
-      84: 'C6.mp3',
-    },
+    notes: { ...SECONDARY_MINOR_THIRD_NOTES },
   },
   strings: {
     id: 'strings',
     mode: 'pitched',
     supportsSustain: true,
-    notes: {
-      36: 'C2.mp3',
-      42: 'Gb2.mp3',
-      48: 'C3.mp3',
-      54: 'Gb3.mp3',
-      60: 'C4.mp3',
-      66: 'Gb4.mp3',
-      72: 'C5.mp3',
-      78: 'Gb5.mp3',
-      84: 'C6.mp3',
-    },
+    notes: { ...SECONDARY_MINOR_THIRD_NOTES },
   },
   organ: {
     id: 'organ',
     mode: 'pitched',
     supportsSustain: true,
-    notes: {
-      36: 'C2.mp3',
-      42: 'Gb2.mp3',
-      48: 'C3.mp3',
-      54: 'Gb3.mp3',
-      60: 'C4.mp3',
-      66: 'Gb4.mp3',
-      72: 'C5.mp3',
-      78: 'Gb5.mp3',
-      84: 'C6.mp3',
-    },
+    notes: { ...SECONDARY_MINOR_THIRD_NOTES },
   },
   celesta: {
     id: 'celesta',
     mode: 'pitched',
     supportsSustain: true,
-    notes: {
-      36: 'C2.mp3',
-      42: 'Gb2.mp3',
-      48: 'C3.mp3',
-      54: 'Gb3.mp3',
-      60: 'C4.mp3',
-      66: 'Gb4.mp3',
-      72: 'C5.mp3',
-      78: 'Gb5.mp3',
-      84: 'C6.mp3',
-    },
+    notes: { ...SECONDARY_MINOR_THIRD_NOTES },
   },
   percussion: {
     id: 'percussion',
@@ -243,7 +273,7 @@ export const REVERB_PRESETS: ReverbPresetSpec[] = [
   { id: 'dry', defaultWet: 0, durationSec: 0, preDelaySec: 0, damping: 0.5, earlyMix: 0 },
   {
     id: 'studio',
-    defaultWet: 0.22,
+    defaultWet: 0.18,
     durationSec: 0.95,
     preDelaySec: 0.012,
     damping: 0.42,
@@ -288,7 +318,7 @@ export const DEFAULT_MEMORY_PRESETS: InstrumentPresetConfig[] = [
     splitPointMidi: 60,
     leftInstrument: 'electric_piano',
     reverbPreset: 'studio',
-    reverbWet: 0.22,
+    reverbWet: 0.18,
   },
   {
     id: 'M2',

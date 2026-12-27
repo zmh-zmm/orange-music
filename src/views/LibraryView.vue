@@ -607,20 +607,20 @@ function onFileChange(e: Event): void {
         </button>
       </section>
 
-      <!-- 2.2 极简罗马数字难度筛选行（单行横向流畅滑动，告别 6+2 孤行折行） -->
+      <!-- 2.2 极简罗马数字难度筛选行（静态原子态 + isolate overflow-hidden，杜绝移动端横滑层 GPU 瓦片撕裂） -->
       <div
         data-testid="mobile-filter-chips-row"
-        class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+        class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
       >
         <button
           v-for="chip in filterChips"
           :key="chip.id"
           type="button"
-          class="min-h-[36px] px-3 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1 transition-all press-feedback focus-ring"
-          :style="
+          class="min-h-[36px] px-3 rounded-full border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1 overflow-hidden isolate active:opacity-80 transition-opacity duration-100 focus-ring"
+          :class="
             activeFilter === chip.id
-              ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF', boxShadow: '0 4px 12px -4px rgba(194,65,12,0.45)' }
-              : { backgroundColor: 'var(--bg-card)', boxShadow: 'var(--shadow-card)', color: 'var(--text-body)' }
+              ? 'bg-[var(--brand-primary)] text-white border-transparent'
+              : 'bg-[var(--bg-card)] text-[var(--text-body)] border-[var(--border-card)]'
           "
           @click="activeFilter = chip.id"
         >

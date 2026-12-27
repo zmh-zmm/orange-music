@@ -1,4 +1,4 @@
-﻿// @vitest-environment jsdom
+// @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -321,7 +321,12 @@ describe('v1.0.10 Studio Console Polish, Reverb A/B & Real Component Mounts', ()
     expect(switches[1].attributes('aria-label')).toBe(msg.instrument.splitTitle);
     expect(switches[0].attributes('aria-label')).not.toBe('切换开关');
 
-    const toneRadiogroup = wrapper.find('[role="radiogroup"]');
+    const studioSwitcher = wrapper.find('[data-testid="studio-tab-switcher"] [role="radiogroup"]');
+    expect(studioSwitcher.exists()).toBe(true);
+
+    const toneRadiogroup = wrapper.find(
+      `[role="radiogroup"][aria-label="${msg.instrument.toneProfileTitle}"]`
+    );
     expect(toneRadiogroup.exists()).toBe(true);
     expect(toneRadiogroup.attributes('aria-label')).toBe(msg.instrument.toneProfileTitle);
 
@@ -464,14 +469,14 @@ describe('v1.0.10 Studio Console Polish, Reverb A/B & Real Component Mounts', ()
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.1.2');
-    expect(APP_CONFIG.version).toBe('v1.1.2');
+    expect(pkg.version).toBe('1.2.1');
+    expect(APP_CONFIG.version).toBe('v1.2.1');
 
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(rootCredits).toBe(publicCredits);
-    expect(rootCredits).toContain('v1.1.2');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.2');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.2');
+    expect(rootCredits).toContain('v1.2.1');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.2.1');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.2.1');
   });
 });

@@ -1,4 +1,4 @@
-﻿// @vitest-environment jsdom
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -147,15 +147,15 @@ describe('v1.0.3 Staff Runner Loader, Splash & Logo Triple-Tap Easter Egg', () =
       version: string;
       dependencies: Record<string, string>;
     };
-    expect(pkg.version).toBe('1.1.2');
-    expect(APP_CONFIG.version).toBe('v1.1.2');
+    expect(pkg.version).toBe('1.2.1');
+    expect(APP_CONFIG.version).toBe('v1.2.1');
     expect(Object.keys(pkg.dependencies).length).toBe(13);
 
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(publicCredits).toBe(rootCredits);
-    expect(rootCredits).toContain('v1.1.2');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.2');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.2');
+    expect(rootCredits).toContain('v1.2.1');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.2.1');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.2.1');
   });
 });

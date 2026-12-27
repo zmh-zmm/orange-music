@@ -1,4 +1,5 @@
 import {
+  AUDIO_CONFIG,
   REVERB_PRESETS,
   type ReverbPresetId,
   type ReverbPresetSpec,
@@ -134,7 +135,8 @@ export function generateImpulseResponseData(
  * 并行 Dry / Wet 双 Convolver A/B 无爆音交叉淡变立体声卷积混响总线
  * - 维护两路并行卷积器（convolverA/wetGainA 与 convolverB/wetGainB），切换空间预设或自定义 IR 时
  *   仅向静音的非激活槽位载入新 buffer，随后 45ms 平滑交叉淡变，彻底消除切档咔嗒爆音与尾音骤断；
- * - 湿声后置 HPF (135Hz) + LPF (5200Hz) 保持低频洁净与木质空气感，实时滑条拖动使用 setTargetAtTime 防拉链噪声。
+ * - 优先异步加载真实开源厅堂实录 IR（/samples/ir/{preset}.mp3），解码前或离线异常自动回退纯 TS 算法 IR；
+ * - 湿声后置 HPF (280Hz) + LPF (6200Hz) 彻底清理低频泥浆同时保留音乐厅空气泛音。
  */
 export class StereoConvolutionReverb {
   readonly input: GainNode;
@@ -151,12 +153,15 @@ export class StereoConvolutionReverb {
 
   private activeSlot: 'A' | 'B' = 'A';
   private currentPreset: ReverbPresetId = 'studio';
-  private wetAmount = 0.22;
+  private wetAmount = 0.18;
   private wetBoost = 0;
   private bufferCache = new Map<string, AudioBuffer>();
+  private realIrLoaded = new Set<ReverbPresetId>();
+  private realIrLoading = new Set<ReverbPresetId>();
+  private realIrFailed = new Set<ReverbPresetId>();
   private disposed = false;
 
-  constructor(ctx: AudioContext, initialPreset: ReverbPresetId = 'studio', initialWet = 0.22) {
+  constructor(ctx: AudioContext, initialPreset: ReverbPresetId = 'studio', initialWet = 0.18) {
     this.ctx = ctx;
     this.input = ctx.createGain();
     this.output = ctx.createGain();
@@ -171,12 +176,12 @@ export class StereoConvolutionReverb {
 
     this.wetHighpass = ctx.createBiquadFilter();
     this.wetHighpass.type = 'highpass';
-    this.wetHighpass.frequency.setValueAtTime(135, ctx.currentTime);
+    this.wetHighpass.frequency.setValueAtTime(280, ctx.currentTime);
     this.wetHighpass.Q.value = 0.7;
 
     this.wetLowpass = ctx.createBiquadFilter();
     this.wetLowpass.type = 'lowpass';
-    this.wetLowpass.frequency.setValueAtTime(5200, ctx.currentTime);
+    this.wetLowpass.frequency.setValueAtTime(6200, ctx.currentTime);
     this.wetLowpass.Q.value = 0.6;
 
     this.input.connect(this.dryGain);
@@ -200,6 +205,7 @@ export class StereoConvolutionReverb {
       if (initialBuf) {
         this.convolverA.buffer = initialBuf;
       }
+      void this.prefetchRealIr(initialPreset);
     }
     this.applyMixRamped(true);
   }
@@ -216,11 +222,18 @@ export class StereoConvolutionReverb {
     return this.activeSlot;
   }
 
+  isRealIrLoaded(preset: ReverbPresetId): boolean {
+    return this.realIrLoaded.has(preset);
+  }
+
   setReverb(preset: ReverbPresetId, wet: number): void {
     const clampedWet = Math.max(0, Math.min(0.8, wet));
     this.wetAmount = clampedWet;
     if (this.currentPreset === preset) {
       this.applyMixRamped(false);
+      if (preset !== 'dry' && !this.realIrLoaded.has(preset)) {
+        void this.prefetchRealIr(preset);
+      }
       return;
     }
     this.currentPreset = preset;
@@ -235,6 +248,9 @@ export class StereoConvolutionReverb {
       this.crossfadeToBuffer(buffer);
     } else {
       this.applyMixRamped(false);
+    }
+    if (!this.realIrLoaded.has(preset)) {
+      void this.prefetchRealIr(preset);
     }
   }
 
@@ -252,6 +268,9 @@ export class StereoConvolutionReverb {
       this.crossfadeToBuffer(buffer);
     } else {
       this.applyMixRamped(false);
+    }
+    if (!this.realIrLoaded.has(preset)) {
+      void this.prefetchRealIr(preset);
     }
   }
 
@@ -351,9 +370,53 @@ export class StereoConvolutionReverb {
     this.dryGain.gain.linearRampToValueAtTime(targetDry, now + 0.045);
   }
 
+  private async prefetchRealIr(preset: ReverbPresetId): Promise<void> {
+    if (
+      this.disposed ||
+      preset === 'dry' ||
+      this.realIrLoaded.has(preset) ||
+      this.realIrLoading.has(preset) ||
+      this.realIrFailed.has(preset)
+    ) {
+      return;
+    }
+    if (typeof fetch !== 'function') {
+      this.realIrFailed.add(preset);
+      return;
+    }
+
+    this.realIrLoading.add(preset);
+    const baseUrl = AUDIO_CONFIG.samplesBaseUrl.endsWith('/')
+      ? AUDIO_CONFIG.samplesBaseUrl
+      : `${AUDIO_CONFIG.samplesBaseUrl}/`;
+    const url = `${baseUrl}ir/${preset}.mp3`;
+    const cacheKey = `real:${preset}`;
+
+    try {
+      const arr = await safeFetchArrayBuffer(url, { timeoutMs: 8000 });
+      if (this.disposed) return;
+      const decoded = await decodeAudioBufferCompat(this.ctx, arr);
+      if (this.disposed || !decoded) return;
+      this.bufferCache.set(cacheKey, decoded);
+      this.realIrLoaded.add(preset);
+      if (this.currentPreset === preset) {
+        this.crossfadeToBuffer(decoded);
+      }
+    } catch {
+      this.realIrFailed.add(preset);
+    } finally {
+      this.realIrLoading.delete(preset);
+    }
+  }
+
   private getOrCreatePresetBuffer(preset: ReverbPresetId): AudioBuffer | null {
     if (preset === 'dry') {
       return null;
+    }
+
+    const realCached = this.bufferCache.get(`real:${preset}`);
+    if (realCached) {
+      return realCached;
     }
 
     const cacheKey = `ir:${preset}:${this.ctx.sampleRate}`;
@@ -422,5 +485,8 @@ export class StereoConvolutionReverb {
       // ignore disconnect errors
     }
     this.bufferCache.clear();
+    this.realIrLoaded.clear();
+    this.realIrLoading.clear();
+    this.realIrFailed.clear();
   }
 }
