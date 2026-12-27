@@ -1,6 +1,6 @@
-# Development History Archive (`v0.1` -> `v1.0.10`)
+# Development History Archive (`v0.1` -> `v1.1.0`)
 
-本目录归档了 **Orange Music** 从最初原型（`v0.1`）演进至 `v1.0.10` 的全部阶段性工程任务书与审评文档，用于追溯架构拆解、功能上线、视觉体系重塑与审计加固过程。
+本目录归档了 **Orange Music** 从最初原型（`v0.1`）演进至 `v1.1.0` 的全部阶段性工程任务书与审评文档，用于追溯架构拆解、功能上线、视觉体系重塑与审计加固过程。
 
 ## 版本演进脉络 / Version Timeline
 
@@ -27,3 +27,4 @@
 | **v1.0.8** | 精准补丁：修复练琴台 B1 模式分段「测评模…」截断与中间空档（对称「练习模式 / 无声测评」+ `1024px` 提前释放 70/85/100% 降速），新增 `uiStore.isCoarseTouchDevice` 触屏指针感知，大尺寸横屏平板免弹电脑键盘横幅、默认 37 键宽键（保留手动切 88 键）、净化白键电脑键帽与 `A0` 提示、顶栏设备胶囊显示「触屏弹奏」 | `PROMPT_V108_TOUCH_TABLET_AND_TOOLBAR_POLISH.md` |
 | **v1.0.9** | 琴房核心加固（第一棒）：修复抽屉 `page-turn` 音频静音/鼓组竞态与练琴/练耳全通道鼓组保护，恢复琴房/练耳 `A0–B0` 发声、虚拟键盘 `pointerId` 防划过断音、37 键八度平移、防空格踏板误触发及副音色滑条对齐；新建 `percussion-kit.ts` 统一 12 槽鼓组；实现 Layer 多声部录音/回放/三格式导出全链路保真、双轨单心跳调度、分轨踏板隔离与回放真采样预加载 | `PROMPT_V109_STUDIO_CORE_AUDIO_RECORDING_FIX.md` |
 | **v1.0.10** | 琴房收官精修（第二棒）：双 `ConvolverNode` A/B 交叉淡变无爆音切混响、采样率归一化 IR 与 FNV 哈希防碰撞、干声拖 Wet 自动激活空间混响；M1–M4 预设竞态修复、纳入 `toneProfile`、动态副标题、重置默认、防右键/滑屏误覆盖与完整路由试听；Layer 同音色防碰撞、长音实时调混音比例、踩踏板同音复击按 `strikeId` 整组裁剪；双轨全静音诚实禁用与录制声学快照冻结、移除 `pedals/up.mp3` 死下载与诚实三力度徽章、768px 竖屏平板窄栏防挤、A11y 补齐及真实组件挂载与集成单测 | `PROMPT_V1010_STUDIO_CONSOLE_POLISH_AND_TESTS.md` |
+| **v1.1.0** | 生产安全与 P0 止血加固（第一棒）：PWA `registerType: 'prompt'` + `orientation: 'any'` + 去重复图标预缓存 + Chunk 404 防死循环自动恢复 + 安全响应头与 `/index.html` 防缓存；逐字节还原 AGPL-3.0 原文、`THIRD_PARTY_NOTICES.txt` 同步 `v1.1.0` 与 `vue-echarts (MIT)` 并接入 CI 硬门禁；分离布局视口与 `visualViewport` 防平板软键盘坍塌卸载、平板触控热区 36px 保底与详情弹窗 `md:` 双栏适配；修复 bfcache 采样销毁、`MobileAudioUnlocker` 闭包泄漏、打击乐 `oneshot` 语义与双轨预加载取消令牌；备份导入保留 Layer `voiceRole`/`gainScale`、清洗畸形 `instrumentMeta` 与非法 `dateKey`、演示数据彻底隔离真实 `curriculumProgress` 并提供一键「清除演示示例」 | `PROMPT_V110_PROD_SAFETY_AND_P0_HARDENING.md` |

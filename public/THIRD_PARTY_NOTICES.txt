@@ -1,5 +1,5 @@
 ================================================================================
-ORANGE MUSIC v1.0.2 — THIRD-PARTY SOFTWARE, AUDIO, SCORE & FONT NOTICES
+ORANGE MUSIC v1.1.0 — THIRD-PARTY SOFTWARE, AUDIO, SCORE & FONT NOTICES
 ================================================================================
 
 Orange Music Copyright (c) 2026 Orange Music Contributors
@@ -42,9 +42,13 @@ scores, public-domain artwork, and webfont packages bundled with Orange Music.
   Copyright (c) OpenSheetMusicDisplay Contributors — BSD-3-Clause License
   MusicXML engraving, transposition calculation, and interactive playback cursor.
 
-- echarts (^6.1.0) & vue-echarts (^8.4.0)
+- echarts (^6.1.0)
   Copyright (c) Apache Software Foundation / ECharts Contributors — Apache-2.0 License
   Calendar heatmap and 5-axis skill radar visualization.
+
+- vue-echarts (^8.4.0)
+  Copyright (c) GU Yiling & vue-echarts Contributors — MIT License
+  Vue 3 wrapper component for Apache ECharts.
 
 - vue (^3.5.47), pinia (^4.1.0), vue-router (^5.7.1)
   Copyright (c) Evan You & Vue Contributors — MIT License

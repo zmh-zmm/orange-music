@@ -347,14 +347,19 @@ watch(
   }
 );
 
+let unmounted = false;
+
 onMounted(async () => {
+  unmounted = false;
   await instrumentStore.init();
+  if (unmounted) return;
   deviceStore.initDrivers(libraryStore.settings.keyboardOctaveShift);
   instrumentStore.enterInstrumentConsole();
   await scrollToFocusSectionIfRequested();
 });
 
 onBeforeUnmount(() => {
+  unmounted = true;
   clearLongPress();
   instrumentStore.leaveInstrumentConsole();
 });
@@ -648,7 +653,7 @@ onBeforeUnmount(() => {
               type="button"
               :disabled="entry.id === instrumentStore.routing.primaryInstrument"
               :aria-pressed="instrumentStore.routing.layerInstrument === entry.id"
-              class="h-8 lg:h-10 px-1.5 lg:px-2.5 rounded-xl text-xs lg:text-[13.5px] font-semibold truncate text-center disabled:opacity-35 press-feedback focus-ring"
+              class="h-9 min-h-[36px] px-1.5 lg:px-2.5 rounded-xl text-xs lg:text-[13.5px] font-semibold truncate text-center disabled:opacity-35 press-feedback focus-ring"
               :style="
                 instrumentStore.routing.layerInstrument === entry.id
                   ? { backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)', boxShadow: 'inset 0 0 0 1px var(--brand-primary)' }
@@ -748,7 +753,7 @@ onBeforeUnmount(() => {
                 :key="entry.id"
                 type="button"
                 :aria-pressed="instrumentStore.routing.leftInstrument === entry.id"
-                class="h-8 lg:h-10 px-1.5 lg:px-2.5 rounded-xl text-xs lg:text-[13.5px] font-semibold truncate text-center press-feedback focus-ring"
+                class="h-9 min-h-[36px] px-1.5 lg:px-2.5 rounded-xl text-xs lg:text-[13.5px] font-semibold truncate text-center press-feedback focus-ring"
                 :style="
                   instrumentStore.routing.leftInstrument === entry.id
                     ? { backgroundColor: 'var(--color-lh-bg)', color: 'var(--color-lh)', boxShadow: 'inset 0 0 0 1px var(--color-lh)' }
@@ -819,7 +824,7 @@ onBeforeUnmount(() => {
             <div class="flex items-center gap-1 lg:gap-1.5 shrink-0">
               <button
                 type="button"
-                class="w-7 h-7 lg:w-9 lg:h-9 rounded-xl flex items-center justify-center press-feedback focus-ring"
+                class="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center press-feedback focus-ring"
                 :style="{
                   backgroundColor: 'var(--bg-card)',
                   color: tItem.data.muted ? 'var(--text-muted)' : 'var(--text-main)',
@@ -834,7 +839,7 @@ onBeforeUnmount(() => {
               <button
                 v-if="tItem.data.noteCount > 0"
                 type="button"
-                class="w-7 h-7 lg:w-9 lg:h-9 rounded-xl flex items-center justify-center press-feedback focus-ring text-[var(--text-muted)] hover:text-rose-600"
+                class="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center press-feedback focus-ring text-[var(--text-muted)] hover:text-rose-600"
                 :style="{ backgroundColor: 'var(--bg-card)' }"
                 :aria-label="msg.common.clear"
                 @click="instrumentStore.clearTrack(tItem.id)"
@@ -844,7 +849,7 @@ onBeforeUnmount(() => {
 
               <button
                 type="button"
-                class="h-8 px-2 lg:h-10 lg:px-4 rounded-xl text-xs lg:text-[14px] font-semibold inline-flex items-center gap-1 press-feedback focus-ring"
+                class="h-9 min-h-[36px] min-w-[36px] px-2.5 lg:h-10 lg:px-4 rounded-xl text-xs lg:text-[14px] font-semibold inline-flex items-center gap-1 press-feedback focus-ring"
                 :style="
                   instrumentStore.recordingTrackId === tItem.id
                     ? { backgroundColor: '#DC2626', color: '#FFFFFF' }
@@ -969,7 +974,7 @@ onBeforeUnmount(() => {
           >
             <button
               type="button"
-              class="h-8 px-2.5 rounded-lg text-xs font-semibold press-feedback focus-ring"
+              class="min-h-[36px] min-w-[36px] px-2.5 rounded-lg text-xs font-semibold press-feedback focus-ring"
               :style="
                 studioRangeMode === '37'
                   ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
@@ -981,7 +986,7 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="h-8 px-2.5 rounded-lg text-xs font-semibold press-feedback focus-ring"
+              class="min-h-[36px] min-w-[36px] px-2.5 rounded-lg text-xs font-semibold press-feedback focus-ring"
               :style="
                 studioRangeMode === '88'
                   ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }

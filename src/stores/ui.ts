@@ -109,6 +109,9 @@ export const useUiStore = defineStore('ui', () => {
   const currentToast = ref<ToastItem | null>(null);
   /** PWA 离线资源已就绪（静默记录于设置页状态徽章，不在首屏弹 Toast 抢镜） */
   const offlineReady = ref(false);
+  /** PWA 检测到新版本可供手动刷新（绝不在练琴/录音中途静默强刷） */
+  const pwaUpdateAvailable = ref(false);
+  let pwaUpdateAction: (() => void | Promise<void>) | null = null;
   /** 首屏冷启动五线谱火柴人全屏开屏状态（仅初始化期间展示一次） */
   const bootSplashVisible = ref(true);
   /** 隐藏 Logo 三连击召唤「五线谱奔跑火柴人」全屏彩蛋开关 */
@@ -193,6 +196,13 @@ export const useUiStore = defineStore('ui', () => {
   const viewportHeight = ref(
     typeof window !== 'undefined' ? window.innerHeight : 844
   );
+  /** CSS 90° 旋转大谱架专用的 visualViewport 可见宽高（与壳层断点分离，避免软键盘弹起引发断点坍塌） */
+  const standViewportWidth = ref(
+    typeof window !== 'undefined' ? window.innerWidth : 390
+  );
+  const standViewportHeight = ref(
+    typeof window !== 'undefined' ? window.innerHeight : 844
+  );
   /** 原生粗略触屏指针感知（如 iPad / 安卓平板全屏浏览器，排除带鼠标的触屏笔记本） */
   const isCoarseTouchDevice = ref<boolean>(detectCoarseTouchDevice());
 
@@ -200,7 +210,7 @@ export const useUiStore = defineStore('ui', () => {
     () => viewportWidth.value < 768 && viewportHeight.value > viewportWidth.value
   );
 
-  /** 手机物理自然横屏（如 844×390 / 667×375）：宽大于高且可视高度 < 480px（避免误把 960×560 横屏平板判为手机横屏） */
+  /** 手机物理自然横屏（如 844×390 / 667×375）：宽大于高且可视高度 < 480px（避免误把 960×560 横屏平板或软键盘压扁视口判为手机横屏） */
   const isCompactLandscape = computed(
     () => viewportWidth.value > viewportHeight.value && viewportHeight.value < 480
   );
@@ -237,6 +247,21 @@ export const useUiStore = defineStore('ui', () => {
 
   function setOfflineReady(ready: boolean): void {
     offlineReady.value = ready;
+  }
+
+  function setPwaUpdateAvailable(available: boolean): void {
+    pwaUpdateAvailable.value = available;
+  }
+
+  function registerPwaUpdateAction(fn: (() => void | Promise<void>) | null): void {
+    pwaUpdateAction = fn;
+  }
+
+  async function applyPwaUpdate(): Promise<void> {
+    if (!pwaUpdateAction) return;
+    const action = pwaUpdateAction;
+    pwaUpdateAvailable.value = false;
+    await action();
   }
 
   function setBootSplashVisible(visible: boolean): void {
@@ -279,6 +304,11 @@ export const useUiStore = defineStore('ui', () => {
   function setViewportSize(width: number, height: number): void {
     viewportWidth.value = width;
     viewportHeight.value = height;
+  }
+
+  function setStandViewportSize(width: number, height: number): void {
+    standViewportWidth.value = width;
+    standViewportHeight.value = height;
   }
 
   function setCoarseTouchDevice(val: boolean): void {
@@ -363,12 +393,15 @@ export const useUiStore = defineStore('ui', () => {
     hideVirtualKeyboard,
     currentToast,
     offlineReady,
+    pwaUpdateAvailable,
     bootSplashVisible,
     runnerEasterEggVisible,
     runnerEasterEggSeq,
     runnerEasterEggDurationMs,
     viewportWidth,
     viewportHeight,
+    standViewportWidth,
+    standViewportHeight,
     isCoarseTouchDevice,
     isMobilePortrait,
     isCompactLandscape,
@@ -379,11 +412,15 @@ export const useUiStore = defineStore('ui', () => {
     isCompactStandViewport,
     preferTouchFriendlyKeyboard,
     setOfflineReady,
+    setPwaUpdateAvailable,
+    registerPwaUpdateAction,
+    applyPwaUpdate,
     setBootSplashVisible,
     recordLogoTap,
     triggerRunnerEasterEgg,
     dismissRunnerEasterEgg,
     setViewportSize,
+    setStandViewportSize,
     setCoarseTouchDevice,
     setRouteTransitionMode,
     requestMainScrollReset,

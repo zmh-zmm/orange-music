@@ -1,7 +1,7 @@
 # Credits & Third-Party Notices / 致谢与第三方声明
 
 > Copyright (c) 2026 Orange Music Contributors  
-> Version: `v1.0.10` · Licensed under **GNU Affero General Public License v3.0 (AGPL-3.0)**
+> Version: `v1.1.0` · Licensed under **GNU Affero General Public License v3.0 (AGPL-3.0)**
 
 Orange Music stands on the shoulders of generous open-source communities and public-domain cultural archives.
 
@@ -18,6 +18,7 @@ Orange Music stands on the shoulders of generous open-source communities and pub
 | --- | --- | --- |
 | [OpenSheetMusicDisplay (OSMD)](https://opensheetmusicdisplay.org/) | BSD-3-Clause | MusicXML engraving, transpose transposition sync & cursor playback |
 | [Apache ECharts](https://echarts.apache.org/) | Apache-2.0 | Practice heatmap calendar & 5-axis skill radar chart |
+| [vue-echarts](https://github.com/ecomfe/vue-echarts) | MIT | Vue 3 wrapper component for Apache ECharts |
 | [Vue 3](https://vuejs.org/) / [Pinia](https://pinia.vuejs.org/) / [Vue Router](https://router.vuejs.org/) | MIT | Reactive UI architecture, state management & lazy route code-splitting |
 | [Vite](https://vitejs.dev/) / [vite-plugin-pwa](https://vite-pwa-org.netlify.app/) / [Workbox](https://developer.chrome.com/docs/workbox/) | MIT | Bundling, PWA manifest & Service Worker offline precaching |
 | [Tailwind CSS](https://tailwindcss.com/) | MIT | Design tokens & responsive utility styling |

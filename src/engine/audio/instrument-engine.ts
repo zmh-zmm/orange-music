@@ -191,6 +191,8 @@ export class InstrumentAudioEngine {
   private forceGrandPianoOnly = false;
 
   private statusListeners = new Set<(snap: InstrumentEngineStatusSnapshot) => void>();
+  private readonly boundContextResolver = (): AudioContext | null => this.ctx;
+  private unregisterContextResolver: (() => void) | null = null;
 
   onStatusChange(cb: (snap: InstrumentEngineStatusSnapshot) => void): () => void {
     this.statusListeners.add(cb);
@@ -386,6 +388,11 @@ export class InstrumentAudioEngine {
 
       this.fallbackSynth.attachExternalBus(this.ctx, this.instrumentBus);
       this.fallbackSynth.setMuted(this.muted);
+      if (!this.unregisterContextResolver) {
+        this.unregisterContextResolver = sharedMobileAudioUnlocker.registerContextResolver(
+          this.boundContextResolver
+        );
+      }
     }
 
     if (this.ctx.state !== 'running') {
@@ -978,6 +985,8 @@ export class InstrumentAudioEngine {
 
   dispose(): void {
     this.stopAll(true);
+    this.unregisterContextResolver?.();
+    this.unregisterContextResolver = null;
     for (const sampler of this.loadedSamplers.values()) {
       try {
         sampler.dispose();
@@ -987,6 +996,11 @@ export class InstrumentAudioEngine {
     }
     this.loadedSamplers.clear();
     this.loadingPromises.clear();
+    this.statusMap.clear();
+    this.progressMap.clear();
+    this.hdMap.clear();
+    this.failedBackoffMap.clear();
+    this.pinnedPlaybackInstruments.clear();
     this.lastUsedSeqMap.clear();
     this.reverb?.dispose();
     this.fallbackSynth.dispose();
@@ -1002,6 +1016,7 @@ export class InstrumentAudioEngine {
     this.compressor = null;
     this.softClipper = null;
     this.masterGain = null;
+    this.emitStatus();
   }
 
   private recordInstrumentLoadFailure(id: InstrumentId): void {

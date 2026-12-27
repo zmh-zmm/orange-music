@@ -8,8 +8,10 @@ import { BUILTIN_SCORE_CATALOG } from '../data/score-catalog';
 import { GRADED_CURRICULUM } from '../data/curriculum';
 import type {
   AssessmentReport,
+  InstrumentArchiveMeta,
   InstrumentId,
   MistakeDetail,
+  PianoToneProfile,
   RecordingEvent,
   RecordingSession,
   ReverbPresetId,
@@ -313,9 +315,81 @@ function sanitizeImportedRecordingEvents(raw: unknown): RecordingEvent[] {
     if (typeof ev.instrument === 'string' && VALID_INSTRUMENT_IDS.has(ev.instrument as InstrumentId)) {
       clean.instrument = ev.instrument as InstrumentId;
     }
+    if (
+      ev.voiceRole === 'primary' ||
+      ev.voiceRole === 'layer' ||
+      ev.voiceRole === 'split-left'
+    ) {
+      clean.voiceRole = ev.voiceRole;
+    }
+    if (typeof ev.gainScale === 'number' && Number.isFinite(ev.gainScale) && ev.gainScale > 0) {
+      clean.gainScale = Math.max(0.01, Math.min(2, ev.gainScale));
+    }
     out.push(clean);
   }
   return out;
+}
+
+const VALID_TONE_PROFILES = new Set<PianoToneProfile>(['warm', 'balanced', 'bright']);
+
+function sanitizeImportedInstrumentMeta(raw: unknown): InstrumentArchiveMeta | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const meta = raw as Partial<InstrumentArchiveMeta>;
+  const primaryInstrument: InstrumentId =
+    typeof meta.primaryInstrument === 'string' &&
+    VALID_INSTRUMENT_IDS.has(meta.primaryInstrument as InstrumentId)
+      ? (meta.primaryInstrument as InstrumentId)
+      : 'grand_piano';
+
+  const clean: InstrumentArchiveMeta = {
+    primaryInstrument,
+  };
+  if (meta.kind === 'assessment' || meta.kind === 'freestyle') {
+    clean.kind = meta.kind;
+  }
+  if (typeof meta.layerEnabled === 'boolean') {
+    clean.layerEnabled = meta.layerEnabled;
+  }
+  if (
+    typeof meta.layerInstrument === 'string' &&
+    VALID_INSTRUMENT_IDS.has(meta.layerInstrument as InstrumentId)
+  ) {
+    clean.layerInstrument = meta.layerInstrument as InstrumentId;
+  }
+  if (typeof meta.layerMix === 'number' && Number.isFinite(meta.layerMix)) {
+    clean.layerMix = Math.max(0, Math.min(1, meta.layerMix));
+  }
+  if (typeof meta.splitEnabled === 'boolean') {
+    clean.splitEnabled = meta.splitEnabled;
+  }
+  if (typeof meta.splitPointMidi === 'number' && Number.isFinite(meta.splitPointMidi)) {
+    clean.splitPointMidi = Math.max(21, Math.min(108, Math.round(meta.splitPointMidi)));
+  }
+  if (
+    typeof meta.leftInstrument === 'string' &&
+    VALID_INSTRUMENT_IDS.has(meta.leftInstrument as InstrumentId)
+  ) {
+    clean.leftInstrument = meta.leftInstrument as InstrumentId;
+  }
+  if (
+    typeof meta.reverbPreset === 'string' &&
+    VALID_REVERB_PRESETS.has(meta.reverbPreset as ReverbPresetId)
+  ) {
+    clean.reverbPreset = meta.reverbPreset as ReverbPresetId;
+  }
+  if (typeof meta.reverbWet === 'number' && Number.isFinite(meta.reverbWet)) {
+    clean.reverbWet = Math.max(0, Math.min(0.8, meta.reverbWet));
+  }
+  if (
+    typeof meta.toneProfile === 'string' &&
+    VALID_TONE_PROFILES.has(meta.toneProfile as PianoToneProfile)
+  ) {
+    clean.toneProfile = meta.toneProfile as PianoToneProfile;
+  }
+  if (typeof meta.trackCount === 'number' && Number.isFinite(meta.trackCount)) {
+    clean.trackCount = Math.max(1, Math.min(2, Math.round(meta.trackCount)));
+  }
+  return clean;
 }
 
 function sanitizeImportedSettings(raw: unknown): UserSettings {
@@ -390,7 +464,10 @@ function sanitizeImportedReport(raw: unknown): AssessmentReport | null {
     scoreTitle: r.scoreTitle,
     curriculumItemId: typeof r.curriculumItemId === 'string' ? r.curriculumItemId : undefined,
     createdAt,
-    dateKey: typeof r.dateKey === 'string' && r.dateKey ? r.dateKey : formatDateKey(createdAt),
+    dateKey:
+      typeof r.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.dateKey)
+        ? r.dateKey
+        : formatDateKey(createdAt),
     durationSec:
       typeof r.durationSec === 'number' && Number.isFinite(r.durationSec) ? Math.max(0, r.durationSec) : 60,
     targetBpm:
@@ -464,7 +541,7 @@ function sanitizeImportedRecording(raw: unknown): RecordingSession | null {
         : 'keyboard',
     events: sanitizeImportedRecordingEvents(rec.events),
     isDemo: typeof rec.isDemo === 'boolean' ? rec.isDemo : undefined,
-    instrumentMeta: rec.instrumentMeta,
+    instrumentMeta: sanitizeImportedInstrumentMeta(rec.instrumentMeta),
   };
 }
 
@@ -978,13 +1055,10 @@ export class MemoryPracticeRepository implements PracticeRepository {
         if (rec.isDemo) this.recordings.delete(rec.id);
       }
     }
-    const { reports, recordings, demoCurriculum } = buildSeededDemoDataset();
+    const { reports, recordings } = buildSeededDemoDataset();
     for (const r of reports) this.reports.set(r.id, r);
     for (const rec of recordings) this.recordings.set(rec.id, rec);
-    this.curriculumProgress = mergeCurriculumProgressRecords(
-      this.curriculumProgress,
-      demoCurriculum
-    );
+    // 严格隔离：演示数据绝不写入真实 curriculumProgress 解锁状态
     this.demoState = 'seeded';
     return true;
   }
@@ -1334,7 +1408,7 @@ export class IndexedDbPracticeRepository implements PracticeRepository {
       }
     }
 
-    const { reports, recordings, demoCurriculum } = buildSeededDemoDataset();
+    const { reports, recordings } = buildSeededDemoDataset();
     const tx = db.transaction(['reports', 'recordings', 'meta'], 'readwrite');
     const reportStore = tx.objectStore('reports');
     const recStore = tx.objectStore('recordings');
@@ -1357,15 +1431,7 @@ export class IndexedDbPracticeRepository implements PracticeRepository {
       await recStore.put(recording);
     }
 
-    const curProgRow = await metaStore.get(META_CURRICULUM_KEY);
-    const existingProg =
-      curProgRow && typeof curProgRow.value === 'object' && curProgRow.value !== null
-        ? (curProgRow.value as Record<string, CurriculumProgressRecord>)
-        : {};
-    await metaStore.put({
-      key: META_CURRICULUM_KEY,
-      value: mergeCurriculumProgressRecords(existingProg, demoCurriculum),
-    });
+    // 严格隔离：演示数据绝不写入真实 curriculumProgress 解锁状态
     await metaStore.put({
       key: META_DEMO_INITIALIZED_KEY,
       value: 'seeded',

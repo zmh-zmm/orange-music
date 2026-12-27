@@ -105,7 +105,12 @@ function handleGlobalKeydown(e: KeyboardEvent): void {
   }
 }
 
-function handlePageHide(): void {
+function handlePageHide(e: PageTransitionEvent): void {
+  if (e.persisted) {
+    // 进入 bfcache 往返缓存时仅止音挂起，保留已解码采样缓冲避免返回后真采样永久失效
+    engineRuntime.instrument.stopAll(true);
+    return;
+  }
   engineRuntime.instrument.dispose();
 }
 

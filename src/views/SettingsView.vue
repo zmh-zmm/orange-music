@@ -206,6 +206,15 @@ async function handleSeedDemo(): Promise<void> {
   uiStore.showToast(msg.settings.seededToast, 'success');
 }
 
+async function handleClearDemo(): Promise<void> {
+  await libraryStore.clearDemoData();
+  uiStore.showToast(msg.common.clearDemoToast, 'success');
+}
+
+async function handleApplyPwaUpdate(): Promise<void> {
+  await uiStore.applyPwaUpdate();
+}
+
 async function openClearConfirm(): Promise<void> {
   showClearConfirmDialog.value = true;
   await nextTick();
@@ -368,6 +377,22 @@ async function confirmClearAll(): Promise<void> {
       ref="backupSectionRef"
       class="piano-card overflow-hidden"
     >
+      <div
+        v-if="uiStore.pwaUpdateAvailable"
+        class="px-4 pt-3.5 lg:px-5 lg:pt-4"
+      >
+        <button
+          type="button"
+          data-testid="settings-pwa-update-btn"
+          class="w-full min-h-[42px] px-4 rounded-xl text-xs lg:text-[14px] font-semibold flex items-center justify-center gap-2 press-feedback focus-ring"
+          :style="{ backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }"
+          @click="handleApplyPwaUpdate"
+        >
+          <Sparkles class="w-4 h-4 shrink-0" />
+          <span>{{ msg.common.pwaUpdateNowBtn }}</span>
+        </button>
+      </div>
+
       <button
         type="button"
         class="w-full px-4 py-3.5 lg:px-5 lg:py-4 flex items-center justify-between gap-2 text-left press-feedback"
@@ -444,6 +469,18 @@ async function confirmClearAll(): Promise<void> {
           >
             <Sparkles class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
             <span>{{ msg.settings.seedDemoBtn }}</span>
+          </button>
+
+          <button
+            v-if="libraryStore.hasAnyDemoData"
+            type="button"
+            data-testid="settings-clear-demo-btn"
+            class="col-span-2 h-9 lg:h-10 rounded-xl text-xs lg:text-[14px] font-semibold inline-flex items-center justify-center gap-1.5 press-feedback focus-ring"
+            :style="{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }"
+            @click="handleClearDemo"
+          >
+            <Trash2 class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+            <span>{{ msg.common.clearDemoBtn }}</span>
           </button>
 
           <button

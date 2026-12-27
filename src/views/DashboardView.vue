@@ -269,6 +269,11 @@ async function handleSeedDemo(): Promise<void> {
   uiStore.showToast(msg.dashboard.seedDemoToast, 'success');
 }
 
+async function handleClearDemo(): Promise<void> {
+  await libraryStore.clearDemoData();
+  uiStore.showToast(msg.common.clearDemoToast, 'success');
+}
+
 function formatTime(epoch: number): string {
   const d = new Date(epoch);
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(
@@ -326,14 +331,29 @@ function formatTime(epoch: number): string {
           <Sparkles class="w-3 h-3 lg:w-3.5 lg:h-3.5" />
           <span>{{ msg.dashboard.seedDemoBtn }}</span>
         </button>
-        <span
-          v-else-if="libraryStore.hasDemoOnlyData"
-          data-testid="dashboard-demo-only-hint"
-          class="inline-flex items-center px-2.5 py-1 lg:px-3 lg:py-1 rounded-full text-[11px] lg:text-[12.5px] font-medium shrink-0"
-          :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }"
+        <div
+          v-else-if="libraryStore.hasDemoOnlyData || libraryStore.hasAnyDemoData"
+          class="flex flex-wrap items-center justify-end gap-2 shrink-0"
         >
-          {{ msg.dashboard.demoOnlyHint }}
-        </span>
+          <span
+            v-if="libraryStore.hasDemoOnlyData"
+            data-testid="dashboard-demo-only-hint"
+            class="inline-flex items-center px-2.5 py-1 lg:px-3 lg:py-1 rounded-full text-[11px] lg:text-[12.5px] font-medium shrink-0"
+            :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }"
+          >
+            {{ msg.dashboard.demoOnlyHint }}
+          </span>
+          <button
+            v-if="libraryStore.hasAnyDemoData"
+            type="button"
+            data-testid="dashboard-clear-demo-btn"
+            class="inline-flex items-center px-2.5 py-1 lg:px-3 lg:py-1 rounded-full text-[11px] lg:text-[12.5px] font-semibold shrink-0 press-feedback focus-ring"
+            :style="{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }"
+            @click="handleClearDemo"
+          >
+            {{ msg.common.clearDemoBtn }}
+          </button>
+        </div>
       </div>
 
       <!-- 中部 3 列横向核心指标 -->

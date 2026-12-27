@@ -15,6 +15,7 @@ interface ActiveVoice {
   stop: (immediate?: boolean) => void;
   sustained: boolean;
   channelId: string;
+  oneshot?: boolean;
 }
 
 export function midiToFrequency(midi: number): number {
@@ -32,6 +33,8 @@ export class PianoSynthEngine {
   private muted = false;
   private masterVolume = 0.72;
   private sustainByChannel = new Map<string, boolean>();
+  private readonly boundContextResolver = (): AudioContext | null => (this.ownsContext ? this.ctx : null);
+  private unregisterContextResolver: (() => void) | null = null;
 
   /**
    * 允许上层 InstrumentEngine 注入共享 AudioContext 与混响总线入口节点，
@@ -79,6 +82,11 @@ export class PianoSynthEngine {
 
       this.compressor.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
+      if (!this.unregisterContextResolver) {
+        this.unregisterContextResolver = sharedMobileAudioUnlocker.registerContextResolver(
+          this.boundContextResolver
+        );
+      }
     }
 
     if (this.ctx.state !== 'running') {
@@ -150,6 +158,7 @@ export class PianoSynthEngine {
     this.sustainByChannel.set(channelId, down);
     if (wasDown && !down) {
       for (const [key, voice] of this.activeVoices.entries()) {
+        if (voice.oneshot) continue;
         if (voice.channelId === channelId && voice.sustained) {
           voice.stop(false);
           this.activeVoices.delete(key);
@@ -249,6 +258,8 @@ export class PianoSynthEngine {
   private releaseVoiceKey(voiceKey: string, channelId: string): void {
     const voice = this.activeVoices.get(voiceKey);
     if (!voice) return;
+    // 打击乐 oneshot 鼓件忽略普通抬键与延音踏板滞留，让鼓腔/镲片尾音自然衰减完成
+    if (voice.oneshot) return;
     if (this.sustainByChannel.get(channelId)) {
       voice.sustained = true;
       return;
@@ -283,6 +294,8 @@ export class PianoSynthEngine {
 
   dispose(): void {
     this.stopAll(true);
+    this.unregisterContextResolver?.();
+    this.unregisterContextResolver = null;
     if (this.ctx && this.ownsContext) {
       void this.ctx.close();
     }
@@ -598,7 +611,15 @@ export class PianoSynthEngine {
     channelId: string
   ): void {
     const hit = schedulePercussionHit(ctx, outNode, midi, velocity, ctx.currentTime, gainScale);
-    this.registerVoiceStopper(voiceKey, ctx, hit.voiceGain, hit.stoppables, hit.releaseSec, channelId);
+    this.registerVoiceStopper(
+      voiceKey,
+      ctx,
+      hit.voiceGain,
+      hit.stoppables,
+      hit.releaseSec,
+      channelId,
+      true
+    );
   }
 
   private registerVoiceStopper(
@@ -607,11 +628,13 @@ export class PianoSynthEngine {
     voiceGain: GainNode,
     oscs: AudioScheduledSourceNode[],
     releaseSec: number,
-    channelId = 'live'
+    channelId = 'live',
+    oneshot = false
   ): void {
     let stopped = false;
     const stop = (immediate = false) => {
       if (stopped) return;
+      if (oneshot && !immediate) return;
       stopped = true;
       const t = ctx.currentTime;
       const release = immediate ? 0.025 : releaseSec;
@@ -628,6 +651,6 @@ export class PianoSynthEngine {
       }
     };
 
-    this.activeVoices.set(voiceKey, { stop, sustained: false, channelId });
+    this.activeVoices.set(voiceKey, { stop, sustained: false, channelId, oneshot });
   }
 }

@@ -233,7 +233,7 @@ useDialogA11y(
     <Transition name="detail-sheet">
       <div
         v-if="modelValue && score"
-        class="pointer-events-auto absolute inset-0 z-50 flex items-end lg:items-center justify-center lg:p-6 overlay-scrim isolate"
+        class="pointer-events-auto absolute inset-0 z-50 flex items-end md:items-center justify-center md:p-6 overlay-scrim isolate"
         role="dialog"
         aria-modal="true"
         :aria-label="displayTitle"
@@ -242,22 +242,22 @@ useDialogA11y(
         <div
           ref="dialogRef"
           tabindex="-1"
-          class="detail-panel relative w-full max-w-[430px] md:max-w-[560px] lg:max-w-[840px] max-h-[90%] lg:max-h-[84vh] flex flex-col lg:grid lg:grid-cols-12 rounded-t-[28px] lg:rounded-[28px] overflow-hidden shadow-2xl border-t border-x lg:border focus:outline-none"
+          class="detail-panel relative w-full max-w-[430px] md:max-w-[780px] lg:max-w-[840px] max-h-[90%] md:max-h-[86vh] lg:max-h-[84vh] flex flex-col md:grid md:grid-cols-12 rounded-t-[28px] md:rounded-[28px] overflow-hidden shadow-2xl border-t border-x md:border focus:outline-none"
           :style="{
             backgroundColor: 'var(--bg-card)',
             borderColor: 'var(--border-card)',
             color: 'var(--text-main)',
           }"
         >
-          <!-- 1. 顶部 / 桌面左栏：封面氛围取色与沉浸试听区 -->
-          <div class="relative pt-3 pb-4 px-4 lg:col-span-5 lg:py-6 lg:px-6 lg:border-r lg:flex lg:flex-col lg:justify-center overflow-hidden shrink-0" :style="{ borderColor: 'var(--border-card)' }">
+          <!-- 1. 顶部 / 平板桌面左栏：封面氛围取色与沉浸试听区 -->
+          <div class="relative pt-3 pb-4 px-4 md:col-span-5 md:py-5 md:px-5 lg:py-6 lg:px-6 md:border-r md:flex md:flex-col md:justify-center overflow-hidden shrink-0" :style="{ borderColor: 'var(--border-card)' }">
             <div class="pointer-events-none absolute inset-0" :style="glowStyle" />
 
             <!-- 抓手条 + 收藏心形 + 收起键 -->
-            <div class="relative z-10 flex items-center justify-between lg:absolute lg:top-4 lg:left-4 lg:right-4">
+            <div class="relative z-10 flex items-center justify-between md:absolute md:top-4 md:left-4 md:right-4">
               <button
                 type="button"
-                class="w-9 h-9 rounded-full flex items-center justify-center backdrop-blur-md transition-transform press-feedback focus-ring"
+                class="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center backdrop-blur-md transition-transform press-feedback focus-ring"
                 :style="{
                   backgroundColor: isFavorite ? 'rgba(225, 29, 72, 0.16)' : 'var(--bg-subtle)',
                   color: isFavorite ? '#E11D48' : 'var(--text-body)',
@@ -273,13 +273,13 @@ useDialogA11y(
               </button>
 
               <span
-                class="w-10 h-1 rounded-full lg:hidden"
+                class="w-10 h-1 rounded-full md:hidden"
                 :style="{ backgroundColor: 'var(--border-strong)' }"
               />
 
               <button
                 type="button"
-                class="w-9 h-9 rounded-full flex items-center justify-center press-feedback text-[var(--text-muted)] focus-ring lg:hidden"
+                class="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center press-feedback text-[var(--text-muted)] focus-ring md:hidden"
                 :style="{ backgroundColor: 'var(--bg-subtle)' }"
                 :aria-label="msg.common.close"
                 @click="close"
@@ -289,8 +289,8 @@ useDialogA11y(
             </div>
 
             <!-- 176x176 (桌面 212x212) 景深黑胶唱片封面 + 中央悬浮真钢试听按键 -->
-            <div class="relative z-10 mt-3 lg:mt-8 flex flex-col items-center">
-              <div class="relative w-[176px] h-[176px] lg:w-[212px] lg:h-[212px]">
+            <div class="relative z-10 mt-3 md:mt-8 flex flex-col items-center">
+              <div class="relative w-[176px] h-[176px] md:w-[196px] md:h-[196px] lg:w-[212px] lg:h-[212px]">
                 <ScoreCoverArt
                   class="w-full h-full"
                   size="lg"
@@ -348,11 +348,11 @@ useDialogA11y(
           </div>
 
           <!-- 2 & 3. 右栏（移动中底部）：极简信息、独立分段选择与开练控制台 -->
-          <div class="flex-1 min-h-0 flex flex-col lg:col-span-7 lg:h-full overflow-hidden">
-            <div class="hidden lg:flex items-center justify-end px-6 pt-4 shrink-0">
+          <div class="flex-1 min-h-0 flex flex-col md:col-span-7 md:h-full overflow-hidden">
+            <div class="hidden md:flex items-center justify-end px-6 pt-4 shrink-0">
               <button
                 type="button"
-                class="w-8 h-8 lg:w-9 lg:h-9 rounded-full flex items-center justify-center press-feedback text-[var(--text-muted)] focus-ring"
+                class="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center press-feedback text-[var(--text-muted)] focus-ring"
                 :style="{ backgroundColor: 'var(--bg-subtle)' }"
                 :aria-label="msg.common.close"
                 @click="close"
@@ -361,15 +361,15 @@ useDialogA11y(
               </button>
             </div>
 
-            <div class="flex-1 min-h-0 overflow-y-auto hairline-scroll px-5 lg:px-6 pb-4 lg:pt-1 text-center lg:text-left space-y-3 lg:space-y-3.5">
+            <div class="flex-1 min-h-0 overflow-y-auto hairline-scroll px-5 md:px-6 pb-4 md:pt-1 text-center md:text-left space-y-3 md:space-y-3.5">
             <div>
-              <h2 class="text-[18px] lg:font-display lg:text-[22px] font-bold tracking-tight text-[var(--text-main)] leading-snug">
+              <h2 class="text-[18px] md:font-display md:text-[21px] lg:text-[22px] font-bold tracking-tight text-[var(--text-main)] leading-snug">
                 {{ displayTitle }}
               </h2>
-              <p class="text-xs lg:text-[14px] text-[var(--text-muted)] mt-1 truncate">
+              <p class="text-xs md:text-[13.5px] lg:text-[14px] text-[var(--text-muted)] mt-1 truncate">
                 {{ displayComposer }}
               </p>
-              <div class="mt-2 flex flex-wrap items-center justify-center lg:justify-start gap-x-2 gap-y-1 text-xs lg:text-[14px] font-medium text-[var(--text-body)] tabular-nums">
+              <div class="mt-2 flex flex-wrap items-center justify-center md:justify-start gap-x-2 gap-y-1 text-xs md:text-[13.5px] lg:text-[14px] font-medium text-[var(--text-body)] tabular-nums">
                 <span>{{ msg.library.detailLevelPrefix }} {{ romanLevel }}</span>
                 <span v-if="score.measures">· {{ score.measures }} {{ msg.library.barsUnit }}</span>
                 <span v-if="formattedDuration">· {{ formattedDuration }}</span>
@@ -377,7 +377,7 @@ useDialogA11y(
               </div>
             </div>
 
-            <div v-if="displayTags.length > 0" class="flex flex-wrap items-center justify-center lg:justify-start gap-1.5 lg:gap-2">
+            <div v-if="displayTags.length > 0" class="flex flex-wrap items-center justify-center md:justify-start gap-1.5 md:gap-2">
               <span
                 v-for="tag in displayTags"
                 :key="tag"
@@ -388,7 +388,7 @@ useDialogA11y(
               </span>
             </div>
 
-            <div class="pt-0.5 flex justify-center lg:justify-start">
+            <div class="pt-0.5 flex justify-center md:justify-start">
               <div
                 v-if="bestScoreSummary"
                 class="inline-flex items-center gap-2 px-3 py-1.5 lg:px-3.5 rounded-full text-xs lg:text-[13.5px] font-semibold tabular-nums"
@@ -594,7 +594,7 @@ useDialogA11y(
   opacity: 0;
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 767px) {
   .detail-sheet-enter-active .detail-panel {
     transition: transform var(--spring-glide);
   }
@@ -607,7 +607,7 @@ useDialogA11y(
   }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .detail-sheet-enter-active .detail-panel {
     transition:
       transform 200ms var(--ease-spring),

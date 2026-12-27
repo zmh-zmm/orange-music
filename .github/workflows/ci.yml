@@ -42,3 +42,9 @@ jobs:
             echo "Checking compliance artifact: ${f}"
             test -s "${f}"
           done
+          echo "Verifying verbatim AGPL-3.0 license copy..."
+          cmp -s LICENSE public/LICENSE.txt
+          cmp -s LICENSE dist/LICENSE.txt
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          echo "Verifying THIRD_PARTY_NOTICES.txt includes v${PKG_VERSION}..."
+          grep -q "v${PKG_VERSION}" dist/THIRD_PARTY_NOTICES.txt

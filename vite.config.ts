@@ -104,13 +104,8 @@ export default defineConfig({
     stripLegacyWoffPlugin(),
     criticalFontPreloadPlugin(),
     VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: [
-        'icon.svg',
-        'apple-touch-icon.png',
-        'pwa-192x192.png',
-        'pwa-512x512.png',
-      ],
+      registerType: 'prompt',
+      includeManifestIcons: false,
       manifest: {
         name: 'Orange Music — Smart Piano Studio',
         short_name: 'Orange Music',
@@ -120,7 +115,7 @@ export default defineConfig({
         theme_color: '#F6F2EA',
         background_color: '#F6F2EA',
         display: 'standalone',
-        orientation: 'portrait-primary',
+        orientation: 'any',
         start_url: '/',
         scope: '/',
         icons: [

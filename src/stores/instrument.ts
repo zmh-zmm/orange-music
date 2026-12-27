@@ -111,6 +111,8 @@ export const useInstrumentStore = defineStore('instrument', () => {
   let tickerId: number | null = null;
   let playStartEpoch = 0;
   let recordedPatchSnapshot: RecordedPatchSnapshot | null = null;
+  let transportSeq = 0;
+  let inConsole = false;
 
   function syncTracksFromRecorder(): void {
     track1.value = recorder.getTrack(1);
@@ -333,6 +335,7 @@ export const useInstrumentStore = defineStore('instrument', () => {
   }
 
   function enterInstrumentConsole(): void {
+    inConsole = true;
     ensureListeners();
     engineRuntime.inputBus.setLowKeyShortcutsSuspended(true);
     engineRuntime.instrument.setForceGrandPianoOnly(false);
@@ -342,6 +345,8 @@ export const useInstrumentStore = defineStore('instrument', () => {
   }
 
   function leaveInstrumentConsole(): void {
+    inConsole = false;
+    transportSeq += 1;
     if (recordingTrackId.value !== null) {
       stopTrackRecord();
     }
@@ -511,11 +516,13 @@ export const useInstrumentStore = defineStore('instrument', () => {
   }
 
   async function startTrackRecord(id: DualTrackId): Promise<void> {
+    if (isPlayingBack.value) {
+      stopCombinedPlayback();
+    }
+    const seq = ++transportSeq;
     engineRuntime.instrument.unlockSync();
     ensureListeners();
     deviceStore.setAudioAllowed(true);
-    isPlayingBack.value = false;
-    stopTicker();
     activePlaybackMidis.value = new Set();
 
     // 冻结本次录制时的声学快照，防止保存前临时切换音色/干声污染归档元数据
@@ -533,6 +540,10 @@ export const useInstrumentStore = defineStore('instrument', () => {
         if (ev.instrument) refs.add(ev.instrument);
       }
       await engineRuntime.instrument.preloadInstruments(Array.from(refs));
+      if (seq !== transportSeq || !inConsole) {
+        engineRuntime.instrument.clearPinnedPlaybackInstruments();
+        return;
+      }
     }
 
     recordingTrackId.value = id;
@@ -592,12 +603,17 @@ export const useInstrumentStore = defineStore('instrument', () => {
     }
     if (!recorder.hasAnyAudio()) return;
 
+    const seq = ++transportSeq;
     engineRuntime.instrument.unlockSync();
     deviceStore.setAudioAllowed(true);
     activePlaybackMidis.value = new Set();
     playbackProgressMs.value = 0;
 
     await engineRuntime.instrument.preloadInstruments(recorder.getReferencedInstruments());
+    if (seq !== transportSeq || !inConsole) {
+      engineRuntime.instrument.clearPinnedPlaybackInstruments();
+      return;
+    }
 
     playStartEpoch = performance.now();
     const totalMs = recorder.startCombinedPlayback(

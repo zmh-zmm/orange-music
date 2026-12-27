@@ -31,6 +31,10 @@ export interface LocaleMessages {
     langSwitchedToast: string;
     pwaOfflineReadyToast: string;
     pwaUpdatingToast: string;
+    pwaUpdateReadyToast: string;
+    pwaUpdateNowBtn: string;
+    clearDemoBtn: string;
+    clearDemoToast: string;
     loadingLabel: string;
     runnerLoadingAria: string;
     runnerEasterEggHint: string;

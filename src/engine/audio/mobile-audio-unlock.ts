@@ -187,7 +187,7 @@ export class MobileAudioUnlocker {
 
     let ctx: AudioContext | null = null;
     if (typeof ctxOrResolver === 'function') {
-      this.activeResolvers.add(ctxOrResolver);
+      // 仅临时调用传入回调，严禁把匿名闭包永久写入 activeResolvers 造成高频击键内存泄漏
       ctx = ctxOrResolver();
     } else if (ctxOrResolver) {
       ctx = ctxOrResolver;
@@ -212,6 +212,10 @@ export class MobileAudioUnlocker {
     return () => {
       this.activeResolvers.delete(resolver);
     };
+  }
+
+  getResolverCount(): number {
+    return this.activeResolvers.size;
   }
 }
 

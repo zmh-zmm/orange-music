@@ -439,7 +439,7 @@ const practicedScoreCount = computed(() => {
   return ids.size;
 });
 
-const recentArchiveReports = computed(() => libraryStore.reports.slice(0, 4));
+const recentArchiveReports = computed(() => libraryStore.realReports.slice(0, 4));
 
 function formatReportDate(epoch: number): string {
   const d = new Date(epoch);
@@ -752,7 +752,7 @@ onBeforeUnmount(() => {
 
           <button
             type="button"
-            class="w-9 h-9 rounded-full flex items-center justify-center border transition-colors press-feedback focus-ring"
+            class="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center border transition-colors press-feedback focus-ring"
             :style="{
               backgroundColor: 'var(--bg-card)',
               borderColor: 'var(--border-card)',
@@ -768,7 +768,7 @@ onBeforeUnmount(() => {
 
           <button
             type="button"
-            class="w-9 h-9 rounded-full flex items-center justify-center border transition-colors press-feedback focus-ring"
+            class="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center border transition-colors press-feedback focus-ring"
             :style="{
               backgroundColor: 'var(--bg-card)',
               borderColor: 'var(--border-card)',
@@ -1470,7 +1470,7 @@ onBeforeUnmount(() => {
                   v-if="searchQuery"
                   type="button"
                   :aria-label="msg.common.clear"
-                  class="text-[var(--text-muted)]"
+                  class="min-w-[36px] min-h-[36px] -mr-2 flex items-center justify-center rounded-full text-[var(--text-muted)] focus-ring"
                   @click="searchQuery = ''"
                 >
                   <X class="w-3.5 h-3.5" />
@@ -1501,7 +1501,7 @@ onBeforeUnmount(() => {
             {{ msg.library.emptyFilterHint }}
           </div>
 
-          <div v-else class="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-5 gap-4 lg:gap-5 xl:gap-6">
+          <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 lg:gap-5 xl:gap-6">
             <div
               v-for="item in filteredScores"
               :key="`ed-score-${item.id}`"
@@ -1549,7 +1549,7 @@ onBeforeUnmount(() => {
               <button
                 v-if="item.sourceKind === 'custom'"
                 type="button"
-                class="absolute top-6 right-6 w-8 h-8 rounded-full bg-black/55 backdrop-blur-sm text-white/90 hover:text-rose-300 flex items-center justify-center press-feedback"
+                class="absolute top-6 right-6 w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-black/55 backdrop-blur-sm text-white/90 hover:text-rose-300 flex items-center justify-center press-feedback focus-ring"
                 :aria-label="msg.library.deleteCustomAria"
                 @click.stop="emit('delete-custom', item.id)"
               >
@@ -1844,7 +1844,7 @@ onBeforeUnmount(() => {
               boxShadow: 'var(--shadow-card)',
             }"
           >
-            <div class="flex items-center justify-between gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div class="text-[13px] font-sans font-semibold tracking-[0.08em] text-[var(--brand-ink)]">
                   {{ locale === 'en-US' ? 'PRACTICE JOURNAL' : '练琴手账' }}

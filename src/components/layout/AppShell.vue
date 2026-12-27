@@ -138,8 +138,8 @@ const shellInlineStyle = computed(() => {
   if (isSimulatedLandscape.value) {
     // 使用 visualViewport 真实可见宽高，精确避让 iOS Safari 悬浮地址栏伸缩偏移；
     // 顺时针旋转 90° 后，本地 left = 物理顶部灵动岛，本地 right = 物理底部横条
-    const vvWidth = uiStore.viewportWidth;
-    const vvHeight = uiStore.viewportHeight;
+    const vvWidth = uiStore.standViewportWidth;
+    const vvHeight = uiStore.standViewportHeight;
     return {
       ...base,
       position: 'fixed',
@@ -165,12 +165,32 @@ const shellInlineStyle = computed(() => {
   };
 });
 
+function isTextInputFocused(): boolean {
+  if (typeof document === 'undefined') return false;
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = el.tagName?.toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || (el as HTMLElement).isContentEditable;
+}
+
 function syncViewportDimensions(): void {
   if (typeof window === 'undefined') return;
+  const layoutW = Math.round(window.innerWidth);
+  const layoutH = Math.round(window.innerHeight);
   const vv = window.visualViewport;
-  const w = vv ? Math.round(vv.width) : window.innerWidth;
-  const h = vv ? Math.round(vv.height) : window.innerHeight;
-  uiStore.setViewportSize(w, h);
+  const vvW = vv ? Math.round(vv.width) : layoutW;
+  const vvH = vv ? Math.round(vv.height) : layoutH;
+
+  // 大谱架旋转容器始终使用 visualViewport 真实可见尺寸
+  uiStore.setStandViewportSize(vvW, vvH);
+
+  // 壳层断点使用稳定的布局视口 window.innerWidth / innerHeight；
+  // 若用户正在输入框打字且高度骤降超过 150px（软键盘弹出），保留上一稳定布局高度防整页卸载丢焦点
+  const heightDrop = uiStore.viewportHeight - layoutH;
+  if (isTextInputFocused() && heightDrop > 150) {
+    return;
+  }
+  uiStore.setViewportSize(layoutW, layoutH);
 }
 
 let coarsePointerMediaQuery: MediaQueryList | null = null;
