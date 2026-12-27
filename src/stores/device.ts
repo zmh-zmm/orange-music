@@ -97,6 +97,7 @@ export const useDeviceStore = defineStore('device', () => {
   let initialized = false;
   let mockAutoConnectedByDemo = false;
   let currentRoutePath = '/';
+  let suppressDriverOctavePersist = false;
 
   const isWebBleSupported = computed(() => isWebBluetoothSupported());
   const isWebMidiApiSupported = computed(() => isWebMidiSupported());
@@ -162,6 +163,7 @@ export const useDeviceStore = defineStore('device', () => {
         onControlChange: (cc) => engineRuntime.inputBus.emitControlChange(cc),
         onOctaveShiftChange: (shift) => {
           keyboardOctaveShift.value = shift;
+          if (suppressDriverOctavePersist) return;
           try {
             void useLibraryStore().updateSettings({ keyboardOctaveShift: shift });
           } catch {
@@ -356,15 +358,23 @@ export const useDeviceStore = defineStore('device', () => {
     }
   }
 
-  function setOctaveShift(shift: number): void {
+  function setOctaveShift(shift: number, options?: { persist?: boolean }): void {
     initDrivers();
-    engineRuntime.keyboardDriver?.setOctaveShift(shift);
+    const prevSuppress = suppressDriverOctavePersist;
+    suppressDriverOctavePersist = true;
+    try {
+      engineRuntime.keyboardDriver?.setOctaveShift(shift);
+    } finally {
+      suppressDriverOctavePersist = prevSuppress;
+    }
     const clamped = engineRuntime.keyboardDriver?.getOctaveShift() ?? 0;
     keyboardOctaveShift.value = clamped;
-    try {
-      void useLibraryStore().updateSettings({ keyboardOctaveShift: clamped });
-    } catch {
-      // ignore outside pinia context
+    if (options?.persist !== false) {
+      try {
+        void useLibraryStore().updateSettings({ keyboardOctaveShift: clamped });
+      } catch {
+        // ignore outside pinia context
+      }
     }
   }
 

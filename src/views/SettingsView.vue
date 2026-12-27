@@ -21,6 +21,7 @@ import ThemeModeSwitch from '../components/ui/ThemeModeSwitch.vue';
 import ToggleSwitch from '../components/ui/ToggleSwitch.vue';
 import { useDialogA11y } from '../composables/useDialogA11y';
 import { APP_CONFIG, resolvePublicDocUrl } from '../config/app';
+import { downloadBlobSafely } from '../engine/export/download';
 import { useMessages } from '../i18n';
 import { useLibraryStore } from '../stores/library';
 import { useDeviceStore } from '../stores/device';
@@ -102,18 +103,29 @@ const deviceCapabilities = computed(() => [
   },
 ]);
 
-async function saveProfileField(
-  patch: Partial<typeof libraryStore.settings>,
-  toastText?: string
-): Promise<void> {
-  await libraryStore.updateSettings(patch);
+function syncSettingsToDevice(): void {
   deviceStore.applyShortcutSettings({
     enablePedalDoubleTap: libraryStore.settings.enablePedalDoubleTap,
     pedalDoubleTapAction: libraryStore.settings.pedalDoubleTapAction,
     enableLowKeyShortcuts: libraryStore.settings.enableLowKeyShortcuts,
   });
-  deviceStore.setOctaveShift(libraryStore.settings.keyboardOctaveShift);
+  deviceStore.setOctaveShift(libraryStore.settings.keyboardOctaveShift, { persist: false });
   deviceStore.setMasterVolume(libraryStore.settings.masterVolume);
+}
+
+function handleMasterVolumeInput(e: Event): void {
+  const val = Number((e.target as HTMLInputElement).value);
+  if (!Number.isFinite(val)) return;
+  libraryStore.settings.masterVolume = val;
+  deviceStore.setMasterVolume(val);
+}
+
+async function saveProfileField(
+  patch: Partial<typeof libraryStore.settings>,
+  toastText?: string
+): Promise<void> {
+  await libraryStore.updateSettings(patch);
+  syncSettingsToDevice();
   if (toastText) {
     uiStore.showToast(toastText, 'success', 1600);
   }
@@ -170,12 +182,7 @@ async function handleExportJson(): Promise<void> {
   const bundle = await libraryStore.exportBackup();
   const json = JSON.stringify(bundle, null, 2);
   const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${APP_CONFIG.id}-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlobSafely(blob, `${APP_CONFIG.id}-backup-${new Date().toISOString().slice(0, 10)}.json`);
   uiStore.showToast(msg.settings.exportedToast, 'success');
 }
 
@@ -186,7 +193,7 @@ async function handleImportJson(e: Event): Promise<void> {
   if (!file) return;
 
   if (file.size > 10 * 1024 * 1024) {
-    uiStore.showToast(msg.library.importTooLargeWarn, 'warning');
+    uiStore.showToast(msg.settings.importBackupTooLargeWarn, 'warning');
     return;
   }
 
@@ -194,6 +201,7 @@ async function handleImportJson(e: Event): Promise<void> {
     const raw = await file.text();
     const parsed = JSON.parse(raw) as OrangeMusicExportBundle;
     await libraryStore.importBackup(parsed, 'merge');
+    syncSettingsToDevice();
     uiStore.showToast(msg.settings.importedToast, 'success');
   } catch (err) {
     console.warn('[SettingsView] Import backup failed:', err);
@@ -227,6 +235,7 @@ function closeClearConfirm(): void {
 
 async function confirmClearAll(): Promise<void> {
   await libraryStore.clearAllData();
+  syncSettingsToDevice();
   showClearConfirmDialog.value = false;
   uiStore.showToast(msg.settings.clearedToast, 'info');
 }
@@ -524,7 +533,8 @@ async function confirmClearAll(): Promise<void> {
           :style="{
             background: `linear-gradient(90deg, var(--brand-primary) ${Math.round(libraryStore.settings.masterVolume * 100)}%, var(--bg-subtle) ${Math.round(libraryStore.settings.masterVolume * 100)}%)`,
           }"
-          @input="
+          @input="handleMasterVolumeInput"
+          @change="
             saveProfileField({
               masterVolume: Number(($event.target as HTMLInputElement).value),
             })

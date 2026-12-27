@@ -170,7 +170,7 @@ async function startPlayback(session: RecordingSession): Promise<void> {
 
   const meta = session.instrumentMeta;
   const isFreestyle = isFreeplayRecording(session);
-  engineRuntime.instrument.setForceGrandPianoOnly(false);
+  engineRuntime.instrument.setForceGrandPianoOnly(!isFreestyle);
   engineRuntime.instrument.setReverbPreset(meta?.reverbPreset ?? instrumentStore.reverbPreset);
   engineRuntime.instrument.setReverbWet(meta?.reverbWet ?? instrumentStore.reverbWet);
   if (meta?.toneProfile) {
@@ -180,7 +180,7 @@ async function startPlayback(session: RecordingSession): Promise<void> {
   engineRuntime.instrument.setMuted(false);
   void engineRuntime.instrument.unlock();
 
-  // 回放前扫描并预加载本条档案涉及的全部真采样乐器，确保不因 LRU 降级为合成器
+  // 回放前扫描并预加载本条档案涉及的全部真采样乐器，确保不因 LRU 降级为合成器；非自由即兴固定锁回音乐厅大钢琴
   const referenced = new Set<typeof instrumentStore.routing.primaryInstrument>();
   if (isFreestyle) {
     if (meta?.primaryInstrument) referenced.add(meta.primaryInstrument);
@@ -188,7 +188,7 @@ async function startPlayback(session: RecordingSession): Promise<void> {
       if (ev.instrument) referenced.add(ev.instrument);
     }
   } else {
-    referenced.add(instrumentStore.routing.primaryInstrument);
+    referenced.add('grand_piano');
   }
   await engineRuntime.instrument.preloadInstruments(Array.from(referenced));
   if (playingId.value !== session.id) return;
@@ -212,7 +212,7 @@ async function startPlayback(session: RecordingSession): Promise<void> {
       const channelId = ev.trackId ? `archive-${ev.trackId}` : 'archive-1';
       const evInstrument = isFreestyle
         ? (ev.instrument ?? meta?.primaryInstrument ?? instrumentStore.routing.primaryInstrument)
-        : undefined;
+        : 'grand_piano';
       const evGainScale = ev.gainScale ?? 1.0;
 
       if (ev.type === 'noteOn' && ev.midi !== undefined) {
@@ -467,7 +467,7 @@ onBeforeUnmount(() => {
             <div
               class="h-full rounded-full transition-all duration-75"
               :style="{
-                width: `${Math.min(100, (playbackProgressMs / rec.durationMs) * 100)}%`,
+                width: `${Math.min(100, (playbackProgressMs / Math.max(1, rec.durationMs)) * 100)}%`,
                 backgroundColor: 'var(--brand-primary)',
               }"
             />

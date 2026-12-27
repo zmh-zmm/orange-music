@@ -198,14 +198,14 @@ describe('v1.0.8 Touch Tablet Perception & Practice Toolbar Polish', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.1.0');
-    expect(APP_CONFIG.version).toBe('v1.1.0');
+    expect(pkg.version).toBe('1.1.1');
+    expect(APP_CONFIG.version).toBe('v1.1.1');
 
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(rootCredits).toBe(publicCredits);
-    expect(rootCredits).toContain('v1.1.0');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.0');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.0');
+    expect(rootCredits).toContain('v1.1.1');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.1');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.1');
   });
 });

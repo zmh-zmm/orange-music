@@ -190,6 +190,7 @@ export interface AssessmentReport {
   wrongCount: number;
   missedCount: number;
   mistakes: MistakeDetail[];
+  weakZones?: WeakMeasureZone[];
   isDemo?: boolean;
 }
 

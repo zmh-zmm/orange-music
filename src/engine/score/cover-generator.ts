@@ -62,6 +62,7 @@ export function generateProceduralCoverMeta(input: {
   keyFifths?: number;
   bpm?: number;
   measures?: number;
+  format?: 'musicxml' | 'midi';
 }): ProceduralCoverMeta {
   const seed = fnv1aHash(`${input.id}::${input.title}`);
   const palette = MINERAL_PALETTES[seed % MINERAL_PALETTES.length];
@@ -94,9 +95,14 @@ export function generateProceduralCoverMeta(input: {
     });
   }
 
+  const formatPrefix = input.format === 'midi' ? 'MIDI' : 'XML';
   const bars = input.measures && input.measures > 0 ? `${input.measures}M` : '';
   const bpm = input.bpm && input.bpm > 0 ? `${Math.round(input.bpm)}B` : '';
-  const opusBadge = bars ? `XML · ${bars}` : bpm ? `XML · ${bpm}` : 'XML · LIB';
+  const opusBadge = bars
+    ? `${formatPrefix} · ${bars}`
+    : bpm
+      ? `${formatPrefix} · ${bpm}`
+      : `${formatPrefix} · LIB`;
 
   return {
     bgFrom: palette.bgFrom,

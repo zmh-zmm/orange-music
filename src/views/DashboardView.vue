@@ -102,6 +102,9 @@ const calendarOption = computed(() => {
           ? ['#7C3214', '#B84314', '#EA580C', '#FB923C']
           : ['#FED7AA', '#FB923C', '#EA580C', '#C2410C'],
       },
+      outOfRange: {
+        color: dark ? '#FB923C' : '#C2410C',
+      },
     },
     calendar: {
       top: 24,

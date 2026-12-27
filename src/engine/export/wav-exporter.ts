@@ -304,6 +304,7 @@ function scheduleOfflineFallbackVoice(
     osc1.type = 'triangle';
     osc1.detune.value = -6;
     osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(freq, start);
     osc2.detune.value = 6;
   } else if (note.instrument === 'organ') {
     osc1.type = 'triangle';
@@ -327,7 +328,8 @@ function scheduleOfflineFallbackVoice(
   const subGain = ctx.createGain();
   subGain.gain.value = note.instrument === 'celesta' ? 0.22 : 0.34;
 
-  const attack = note.instrument === 'strings' ? 0.065 : 0.006;
+  const rawAttack = note.instrument === 'strings' ? 0.065 : 0.006;
+  const attack = Math.min(rawAttack, Math.max(0.004, (note.releaseSec - start) * 0.45));
   const peakAmp = Math.max(0.03, Math.min(0.45, velGain * 0.42));
   const sustainAmp =
     note.instrument === 'strings' || note.instrument === 'organ'
@@ -336,11 +338,17 @@ function scheduleOfflineFallbackVoice(
 
   env.gain.setValueAtTime(0.0001, start);
   env.gain.linearRampToValueAtTime(peakAmp, start + attack);
-  env.gain.exponentialRampToValueAtTime(
+  const decayEnd = Math.min(note.releaseSec, start + attack + 0.45);
+  if (decayEnd > start + attack + 0.001) {
+    env.gain.exponentialRampToValueAtTime(
+      Math.max(0.0005, sustainAmp),
+      decayEnd
+    );
+  }
+  env.gain.setValueAtTime(
     Math.max(0.0005, sustainAmp),
-    Math.min(note.releaseSec, start + attack + 0.45)
+    Math.max(note.releaseSec, start + attack)
   );
-  env.gain.setValueAtTime(Math.max(0.0005, sustainAmp), note.releaseSec);
   env.gain.exponentialRampToValueAtTime(0.0001, stopAt);
 
   osc1.connect(filter);
@@ -447,7 +455,9 @@ export async function renderRecordingToAudioBuffer(
         list.push(task.midi);
         availableByInstrument.set(task.instrument, list);
       } catch (err) {
-        if (signal?.aborted) throw err;
+        if (signal?.aborted) {
+          throw new DOMException('Export cancelled', 'AbortError');
+        }
         // Seamless fallback to offline synth if a sample is unavailable
       } finally {
         completedTasks += 1;
@@ -635,7 +645,9 @@ export async function exportRecordingToWavBlob(
   const left = buffer.getChannelData(0);
   const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
   const wavBytes = encodePcmToWav(left, right, buffer.sampleRate);
-  const copy = new Uint8Array(wavBytes.byteLength);
-  copy.set(wavBytes);
-  return new Blob([copy.buffer], { type: 'audio/wav' });
+  const arrayBuf =
+    wavBytes.byteOffset === 0 && wavBytes.byteLength === wavBytes.buffer.byteLength
+      ? (wavBytes.buffer as ArrayBuffer)
+      : wavBytes.slice().buffer;
+  return new Blob([arrayBuf], { type: 'audio/wav' });
 }

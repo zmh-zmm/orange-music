@@ -571,6 +571,15 @@ watch(
 );
 
 watch(
+  () => libraryStore.customScores.length,
+  (len) => {
+    if (len === 0 && activeFilter.value === 'custom') {
+      activeFilter.value = 'all';
+    }
+  }
+);
+
+watch(
   activeEditorialTab,
   (next, prev) => {
     if (prev && next !== prev) {

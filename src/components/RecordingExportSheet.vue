@@ -137,7 +137,8 @@ async function handleExportWav(): Promise<void> {
   const rec = props.recording;
   if (!rec || isBusy.value) return;
 
-  abortController = new AbortController();
+  const controller = new AbortController();
+  abortController = controller;
   activeTask.value = 'wav';
   exportPhase.value = 'audio';
   exportProgress.value = 0;
@@ -145,22 +146,26 @@ async function handleExportWav(): Promise<void> {
   try {
     const blob = await exportRecordingToWavBlob(rec, {
       sampleRate: 44100,
-      signal: abortController.signal,
+      signal: controller.signal,
       onProgress: (pct) => {
+        if (abortController !== controller) return;
         exportProgress.value = pct;
       },
     });
+    if (controller.signal.aborted || abortController !== controller) return;
     const filename = sanitizeExportFilename(props.localizedTitle || rec.scoreTitle, 'wav');
     downloadBlobSafely(blob, filename);
     emit('exported', { format: 'wav', filename, bytes: blob.size });
     uiStore.showToast(msg.recordings.exportWavSuccess, 'success', 2200);
   } catch (err) {
-    if (!isAbortError(err)) {
+    if (abortController === controller && !isAbortError(err)) {
       console.warn('[RecordingExportSheet] WAV export failed:', err);
       uiStore.showToast(msg.recordings.exportFailToast, 'error');
     }
   } finally {
-    resetTaskState();
+    if (abortController === controller) {
+      resetTaskState();
+    }
   }
 }
 
@@ -168,7 +173,26 @@ async function handleExportVideo(): Promise<void> {
   const rec = props.recording;
   if (!rec || isBusy.value || !videoSupport.value.supported) return;
 
-  abortController = new AbortController();
+  // 在点击按钮的用户手势同步栈内提前创建并尝试解锁无参 AudioContext，避免异步渲染后手势过期挂死及 48kHz 硬件报错
+  let playbackContext: AudioContext | undefined;
+  if (typeof window !== 'undefined') {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (AudioCtx) {
+      try {
+        playbackContext = new AudioCtx();
+        if (playbackContext.state === 'suspended') {
+          void playbackContext.resume().catch(() => {});
+        }
+      } catch {
+        playbackContext = undefined;
+      }
+    }
+  }
+
+  const controller = new AbortController();
+  abortController = controller;
   activeTask.value = 'video';
   exportPhase.value = 'audio';
   exportProgress.value = 0;
@@ -180,23 +204,31 @@ async function handleExportVideo(): Promise<void> {
     const { blob, ext } = await exportRecordingToVideoBlob(rec, {
       title: props.localizedTitle || rec.scoreTitle,
       subtitle,
-      signal: abortController.signal,
+      signal: controller.signal,
+      playbackContext,
       onProgress: (phase, pct) => {
+        if (abortController !== controller) return;
         exportPhase.value = phase;
         exportProgress.value = pct;
       },
     });
+    if (controller.signal.aborted || abortController !== controller) return;
     const filename = sanitizeExportFilename(props.localizedTitle || rec.scoreTitle, ext);
     downloadBlobSafely(blob, filename);
     emit('exported', { format: 'video', filename, bytes: blob.size });
     uiStore.showToast(msg.recordings.exportVideoSuccess, 'success', 2200);
   } catch (err) {
-    if (!isAbortError(err)) {
+    if (abortController === controller && !isAbortError(err)) {
       console.warn('[RecordingExportSheet] Video export failed:', err);
       uiStore.showToast(msg.recordings.exportFailToast, 'error');
     }
   } finally {
-    resetTaskState();
+    if (playbackContext && playbackContext.state !== 'closed') {
+      void playbackContext.close().catch(() => {});
+    }
+    if (abortController === controller) {
+      resetTaskState();
+    }
   }
 }
 

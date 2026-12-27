@@ -122,7 +122,7 @@ describe('v1.1.0 Production Safety & P0 Hardening', () => {
     expect(publicLicense.equals(rootLicense)).toBe(true);
 
     const notices = readFileSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'), 'utf8');
-    expect(notices).toContain('v1.1.0');
+    expect(notices).toContain('v1.1.1');
     expect(notices).toMatch(/vue-echarts[\s\S]{0,160}MIT License/);
 
     const headers = readFileSync(resolve(ROOT, 'public/_headers'), 'utf8');
@@ -408,20 +408,20 @@ describe('v1.1.0 Production Safety & P0 Hardening', () => {
     }
   });
 
-  it('5. 全仓版本号同步为 1.1.0 / v1.1.0 且 CREDITS 字节一致', () => {
+  it('5. 全仓版本号同步为 1.1.1 / v1.1.1 且 CREDITS 字节一致', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.1.0');
-    expect(APP_CONFIG.version).toBe('v1.1.0');
+    expect(pkg.version).toBe('1.1.1');
+    expect(APP_CONFIG.version).toBe('v1.1.1');
 
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(rootCredits).toBe(publicCredits);
-    expect(rootCredits).toContain('v1.1.0');
+    expect(rootCredits).toContain('v1.1.1');
     expect(rootCredits).toContain('vue-echarts');
     expect(rootCredits).toContain('MIT');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.0');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.0');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.1');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.1');
   });
 });

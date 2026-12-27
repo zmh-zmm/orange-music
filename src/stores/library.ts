@@ -178,6 +178,7 @@ export const useLibraryStore = defineStore('library', () => {
         title: c.title,
         bpm: c.targetBpm,
         measures: c.totalMeasures,
+        format: c.sourceFormat,
       });
       const isMidi = c.sourceFormat === 'midi';
       const formatLabel = isMidi ? 'MIDI' : 'MusicXML';
@@ -349,11 +350,13 @@ export const useLibraryStore = defineStore('library', () => {
     customScores.value = custom;
     curriculumProgress.value = prog;
     settings.value = userCfg;
-    if (repoFavs.length > 0) {
+    if (repoFavs !== null) {
       favoriteScoreIds.value = repoFavs;
       writeStoredFavoriteScoreIds(repoFavs);
     } else if (favoriteScoreIds.value.length > 0) {
       await practiceRepository.saveFavoriteScoreIds(favoriteScoreIds.value);
+    } else {
+      favoriteScoreIds.value = [];
     }
   }
 
@@ -527,11 +530,17 @@ export const useLibraryStore = defineStore('library', () => {
 
     if (isMidi) {
       const baseName = file.name.replace(/\.(mid|midi)$/i, '');
-      parsed = await parseMidiFileAsync(file, {
+      const rawParsed = await parseMidiFileAsync(file, {
         scoreId: id,
         titleOverride: baseName,
       });
-      musicXml = parsed.musicXml;
+      musicXml = rawParsed.musicXml;
+      // 与后续从持久层 getParsedScore() 二次加载同源解析，确保首会话与刷新后节奏/步骤完全一致
+      parsed = parseMusicXml(musicXml, {
+        id,
+        titleOverride: rawParsed.title,
+        composerOverride: rawParsed.composer,
+      });
       sourceFormat = 'midi';
     } else {
       const xml = await readMusicXmlFromFile(file);
@@ -556,6 +565,7 @@ export const useLibraryStore = defineStore('library', () => {
       await practiceRepository.saveCustomScore(stored);
     } catch (err) {
       notifyStorageWriteError(err);
+      throw err;
     }
     parsedCache.set(id, parsed);
     customScores.value = [stored, ...customScores.value.filter((c) => c.id !== stored.id)];
@@ -579,6 +589,14 @@ export const useLibraryStore = defineStore('library', () => {
     }
     parsedCache.delete(id);
     customScores.value = customScores.value.filter((c) => c.id !== id);
+    if (favoriteScoreIds.value.includes(id)) {
+      const nextFavs = favoriteScoreIds.value.filter((fid) => fid !== id);
+      favoriteScoreIds.value = nextFavs;
+      writeStoredFavoriteScoreIds(nextFavs);
+      void practiceRepository
+        .saveFavoriteScoreIds(nextFavs)
+        .catch((err) => notifyStorageWriteError(err));
+    }
     if (selectedScoreId.value === id) {
       selectedScoreId.value = 'builtin-twinkle';
     }

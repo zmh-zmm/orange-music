@@ -357,7 +357,7 @@ describe('v0.9.1 IndexedDbPracticeRepository (fake-indexeddb)', () => {
     expect((cleanedPresets[0] as unknown as Record<string, unknown>).unknownHack).toBeUndefined();
 
     // Favorites 合并去重且剔除空串
-    expect((await repo.getFavoriteScoreIds()).sort()).toEqual([
+    expect(((await repo.getFavoriteScoreIds()) ?? []).sort()).toEqual([
       'builtin-elise',
       'builtin-minuet',
     ]);

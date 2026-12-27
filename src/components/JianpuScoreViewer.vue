@@ -82,10 +82,13 @@ let userTouching = false;
 let mouseDragging = false;
 let manualPauseUntil = 0;
 let resumeFollowTimer: number | null = null;
+let dragStartClientX = 0;
+let dragStartClientY = 0;
 let lastDragClientX = 0;
 let lastDragClientY = 0;
 let lastDragTime = 0;
 let dragVelocity = 0;
+let suppressNextClick = false;
 let momentumRafId: number | null = null;
 let scrollRafId: number | null = null;
 let scrollTrailingTimer: number | null = null;
@@ -106,34 +109,14 @@ const jianpuScore = computed(() => {
 const renderWindow = computed(() => {
   const total = props.score?.totalMeasures ?? 1;
   // 超过 32 小节的曲目无论竖屏/大谱架均分窗渲染（每次至多 ~24 小节 DOM，保证 60fps 零卡顿）
-  if (total > 32 && total <= 40) {
-    const start =
-      props.loopEnabled
-        ? Math.max(1, props.loopStartMeasure)
-        : props.currentMeasureNumber <= 24
-          ? 1
-          : 23;
-    const end =
-      props.loopEnabled
-        ? Math.min(total, Math.max(props.loopEndMeasure, start))
-        : Math.min(total, start + 23);
-    return {
-      windowed: true,
-      fromMeasure: start,
-      toMeasure: end,
-      hasPrevWindow: start > 1,
-      hasNextWindow: end < total,
-      prevWindowTargetMeasure: 1,
-      nextWindowTargetMeasure: 23,
-    };
-  }
   return computeScoreRenderWindow({
     totalMeasures: total,
     currentMeasure: props.currentMeasureNumber,
-    isExpandedSingleLine: total > 40,
+    isExpandedSingleLine: total > 32,
     loopEnabled: props.loopEnabled,
     loopStartMeasure: props.loopStartMeasure,
     loopEndMeasure: props.loopEndMeasure,
+    longScoreThreshold: 32,
   });
 });
 
@@ -344,7 +327,7 @@ function startMomentum(): void {
 }
 
 function handleTouchStart(e: TouchEvent): void {
-  if (!props.isExpanded || e.touches.length !== 1) return;
+  if (!props.isExpanded || !props.isRotated || e.touches.length !== 1) return;
   stopMomentum();
   userTouching = true;
   pauseAutoFollowTemporarily();
@@ -356,7 +339,7 @@ function handleTouchStart(e: TouchEvent): void {
 }
 
 function handleTouchMove(e: TouchEvent): void {
-  if (!props.isExpanded || !userTouching || e.touches.length !== 1) return;
+  if (!props.isExpanded || !props.isRotated || !userTouching || e.touches.length !== 1) return;
   const container = scrollContainerRef.value;
   if (!container) return;
 
@@ -364,17 +347,10 @@ function handleTouchMove(e: TouchEvent): void {
   const now = performance.now();
   const dt = Math.max(8, now - lastDragTime);
 
-  const deltaAlongStaff = props.isRotated
-    ? t.clientY - lastDragClientY
-    : t.clientX - lastDragClientX;
+  const deltaAlongStaff = t.clientY - lastDragClientY;
 
-  if (
-    props.isRotated ||
-    Math.abs(t.clientX - lastDragClientX) > Math.abs(t.clientY - lastDragClientY)
-  ) {
-    if (e.cancelable) {
-      e.preventDefault();
-    }
+  if (e.cancelable) {
+    e.preventDefault();
   }
 
   const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
@@ -390,7 +366,7 @@ function handleTouchMove(e: TouchEvent): void {
 }
 
 function handleTouchEnd(): void {
-  if (!props.isExpanded) return;
+  if (!props.isExpanded || !props.isRotated) return;
   userTouching = false;
   pauseAutoFollowTemporarily();
   startMomentum();
@@ -400,6 +376,9 @@ function handlePointerDown(e: PointerEvent): void {
   if (!props.isExpanded || e.pointerType !== 'mouse') return;
   stopMomentum();
   mouseDragging = true;
+  suppressNextClick = false;
+  dragStartClientX = e.clientX;
+  dragStartClientY = e.clientY;
   lastDragClientX = e.clientX;
   lastDragClientY = e.clientY;
   lastDragTime = performance.now();
@@ -411,6 +390,12 @@ function handlePointerMove(e: PointerEvent): void {
   if (!props.isExpanded || !mouseDragging || e.pointerType !== 'mouse') return;
   const container = scrollContainerRef.value;
   if (!container) return;
+  if (
+    Math.abs(e.clientX - dragStartClientX) > 6 ||
+    Math.abs(e.clientY - dragStartClientY) > 6
+  ) {
+    suppressNextClick = true;
+  }
   const now = performance.now();
   const dt = Math.max(8, now - lastDragTime);
   const delta = props.isRotated ? e.clientY - lastDragClientY : e.clientX - lastDragClientX;
@@ -427,8 +412,23 @@ function handlePointerMove(e: PointerEvent): void {
 function handlePointerUp(): void {
   if (!mouseDragging) return;
   mouseDragging = false;
+  if (suppressNextClick) {
+    window.setTimeout(() => {
+      suppressNextClick = false;
+    }, 60);
+  }
   pauseAutoFollowTemporarily();
   startMomentum();
+}
+
+function handleStepColumnClick(measureNumber: number): void {
+  if (suppressNextClick) {
+    suppressNextClick = false;
+    return;
+  }
+  if (props.canSeek) {
+    emit('seek-measure', measureNumber);
+  }
 }
 
 function handleWheel(e: WheelEvent): void {
@@ -768,7 +768,7 @@ onBeforeUnmount(() => {
                   ? 'bg-[#C2410C]/14 ring-1 ring-[#C2410C]/45'
                   : ''
               "
-              @click="canSeek && emit('seek-measure', measure.measureNumber)"
+              @click="handleStepColumnClick(measure.measureNumber)"
             >
               <!-- 上行：右手 -->
               <div class="flex flex-col items-center justify-end min-h-[28px] gap-0.5">

@@ -785,6 +785,7 @@ onBeforeUnmount(() => {
 
       <div class="flex flex-nowrap items-center gap-1.5 lg:gap-2 shrink-0">
         <button
+          v-if="!(sessionStore.mode === 'assessment' && sessionStore.isSessionActive)"
           type="button"
           class="h-9 px-2.5 sm:px-3 lg:px-3.5 rounded-xl text-xs lg:text-[14px] font-semibold inline-flex items-center gap-1 lg:gap-1.5 whitespace-nowrap shrink-0 press-feedback"
           :style="{
@@ -807,6 +808,18 @@ onBeforeUnmount(() => {
                   : msg.practice.startPractice
             }}
           </span>
+        </button>
+
+        <button
+          v-if="sessionStore.mode === 'assessment' && sessionStore.isSessionActive"
+          type="button"
+          class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 press-feedback"
+          :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }"
+          :aria-label="msg.practice.restartTitle"
+          :title="msg.practice.restartTitle"
+          @click="sessionStore.restartSession()"
+        >
+          <RotateCcw class="w-4 h-4" />
         </button>
 
         <button
@@ -928,6 +941,7 @@ onBeforeUnmount(() => {
 
         <div class="flex items-center gap-1.5 lg:gap-2 shrink-0">
           <button
+            v-if="!(sessionStore.mode === 'assessment' && sessionStore.isSessionActive)"
             type="button"
             class="h-8 lg:h-9 px-3 lg:px-3.5 rounded-xl text-[0.875rem] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm press-feedback"
             :style="{
@@ -1407,6 +1421,7 @@ onBeforeUnmount(() => {
       class="flex items-center gap-2 shrink-0 pt-0.5"
     >
       <button
+        v-if="!(sessionStore.mode === 'assessment' && sessionStore.isSessionActive)"
         type="button"
         class="flex-1 h-11 rounded-2xl text-[13px] font-semibold flex items-center justify-center gap-1.5 shadow-sm press-feedback"
         :style="{
@@ -1453,15 +1468,10 @@ onBeforeUnmount(() => {
       <button
         v-if="sessionStore.mode === 'assessment' && sessionStore.isSessionActive && !deviceStore.mockPlaying"
         type="button"
-        class="h-11 px-3.5 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1 shrink-0 press-feedback"
-        :style="{
-          backgroundColor: 'var(--bg-card)',
-          boxShadow: 'var(--shadow-card)',
-          color: 'var(--text-main)',
-        }"
+        class="flex-1 h-11 px-3.5 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm press-feedback bg-amber-400 text-[#1C1917]"
         @click="sessionStore.stopSession(true)"
       >
-        <Flag class="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+        <Flag class="w-4 h-4" />
         <span>{{ msg.practice.submitAssessmentMobile }}</span>
       </button>
 

@@ -686,7 +686,7 @@ export interface PracticeRepository {
   updateCurriculumProgress(itemId: string, stars: number, score: number): Promise<void>;
   getInstrumentPresets(): Promise<InstrumentPresetConfig[]>;
   saveInstrumentPresets(presets: InstrumentPresetConfig[]): Promise<void>;
-  getFavoriteScoreIds(): Promise<string[]>;
+  getFavoriteScoreIds(): Promise<string[] | null>;
   saveFavoriteScoreIds(ids: string[]): Promise<void>;
   seedDemoHistoryIfEmpty(force?: boolean): Promise<boolean>;
   clearDemoData(): Promise<void>;
@@ -952,7 +952,7 @@ export class MemoryPracticeRepository implements PracticeRepository {
   private settings: UserSettings = { ...DEFAULT_USER_SETTINGS };
   private curriculumProgress: Record<string, CurriculumProgressRecord> = {};
   private presets: InstrumentPresetConfig[] = normalizeInstrumentPresets(null);
-  private favoriteScoreIds: string[] = [];
+  private favoriteScoreIds: string[] | null = null;
   private demoState: 'seeded' | 'dismissed' | null = null;
 
   async getReports(): Promise<AssessmentReport[]> {
@@ -1029,8 +1029,8 @@ export class MemoryPracticeRepository implements PracticeRepository {
     this.presets = normalizeInstrumentPresets(next);
   }
 
-  async getFavoriteScoreIds(): Promise<string[]> {
-    return [...this.favoriteScoreIds];
+  async getFavoriteScoreIds(): Promise<string[] | null> {
+    return this.favoriteScoreIds === null ? null : [...this.favoriteScoreIds];
   }
 
   async saveFavoriteScoreIds(ids: string[]): Promise<void> {
@@ -1115,7 +1115,7 @@ export class MemoryPracticeRepository implements PracticeRepository {
       customScores: await this.getCustomScores(),
       curriculumProgress: await this.getCurriculumProgress(),
       instrumentPresets: await this.getInstrumentPresets(),
-      favoriteScoreIds: await this.getFavoriteScoreIds(),
+      favoriteScoreIds: (await this.getFavoriteScoreIds()) ?? [],
     };
   }
 
@@ -1144,10 +1144,11 @@ export class MemoryPracticeRepository implements PracticeRepository {
       this.presets = validated.instrumentPresets;
     }
     if (validated.favoriteScoreIds) {
+      const existing = this.favoriteScoreIds ?? [];
       this.favoriteScoreIds =
         mode === 'replace'
           ? [...validated.favoriteScoreIds]
-          : Array.from(new Set([...this.favoriteScoreIds, ...validated.favoriteScoreIds]));
+          : Array.from(new Set([...existing, ...validated.favoriteScoreIds]));
     }
   }
 }
@@ -1362,11 +1363,11 @@ export class IndexedDbPracticeRepository implements PracticeRepository {
     });
   }
 
-  async getFavoriteScoreIds(): Promise<string[]> {
+  async getFavoriteScoreIds(): Promise<string[] | null> {
     const db = await this.getDbOrNull();
     if (!db) return this.useFallback().getFavoriteScoreIds();
     const row = await db.get('meta', META_FAVORITES_KEY);
-    if (!row || !Array.isArray(row.value)) return [];
+    if (!row || !Array.isArray(row.value)) return null;
     return Array.from(
       new Set(
         row.value.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
@@ -1508,7 +1509,7 @@ export class IndexedDbPracticeRepository implements PracticeRepository {
     await tx.objectStore('customScores').clear();
     const metaStore = tx.objectStore('meta');
     await metaStore.delete(META_CURRICULUM_KEY);
-    await metaStore.delete(META_FAVORITES_KEY);
+    await metaStore.put({ key: META_FAVORITES_KEY, value: [] });
     await metaStore.delete(META_SETTINGS_KEY);
     await metaStore.delete(META_INSTRUMENT_PRESETS_KEY);
     await metaStore.put({
@@ -1547,7 +1548,7 @@ export class IndexedDbPracticeRepository implements PracticeRepository {
       customScores,
       curriculumProgress,
       instrumentPresets,
-      favoriteScoreIds,
+      favoriteScoreIds: favoriteScoreIds ?? [],
     };
   }
 
@@ -1570,7 +1571,7 @@ export class IndexedDbPracticeRepository implements PracticeRepository {
       await recStore.clear();
       await customStore.clear();
       await metaStore.delete(META_CURRICULUM_KEY);
-      await metaStore.delete(META_FAVORITES_KEY);
+      await metaStore.put({ key: META_FAVORITES_KEY, value: [] });
       await metaStore.delete(META_SETTINGS_KEY);
       await metaStore.delete(META_INSTRUMENT_PRESETS_KEY);
       await metaStore.put({ key: META_DEMO_INITIALIZED_KEY, value: 'dismissed' });

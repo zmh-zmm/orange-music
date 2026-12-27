@@ -122,9 +122,11 @@ const filteredScores = computed(() => {
 // 「今日聚焦 · 继续练习」封面卡数据
 const todayFocusScore = computed<UnifiedScoreItem | null>(() => {
   const preferredId =
-    libraryStore.latestReport?.scoreId || libraryStore.selectedScoreId || 'builtin-moonlight-1';
+    libraryStore.latestReport?.scoreId || libraryStore.selectedScoreId || 'builtin-twinkle';
   const direct = libraryStore.allScores.find((s) => s.id === preferredId);
   if (direct) return direct;
+  const resolved = libraryStore.findScoreEntry(preferredId);
+  if (resolved) return resolved;
   if (preferredId.includes('twinkle')) {
     return libraryStore.allScores.find((s) => s.id === 'builtin-twinkle') ?? libraryStore.allScores[0] ?? null;
   }
@@ -132,7 +134,7 @@ const todayFocusScore = computed<UnifiedScoreItem | null>(() => {
     return libraryStore.allScores.find((s) => s.id === 'builtin-elise') ?? libraryStore.allScores[0] ?? null;
   }
   return (
-    libraryStore.allScores.find((s) => s.id === 'builtin-moonlight-1') ??
+    libraryStore.allScores.find((s) => s.id === 'builtin-twinkle') ??
     libraryStore.allScores[0] ??
     null
   );
@@ -333,6 +335,15 @@ watch(
   }
 );
 
+watch(
+  () => libraryStore.customScores.length,
+  (len) => {
+    if (len === 0 && activeFilter.value === 'custom') {
+      activeFilter.value = 'all';
+    }
+  }
+);
+
 async function handleFiles(files: FileList | null): Promise<void> {
   if (!files || files.length === 0) return;
   const file = files[0];
@@ -366,7 +377,11 @@ async function handleFiles(files: FileList | null): Promise<void> {
       });
     }
     const imported = await libraryStore.importCustomScoreFile(file);
-    uiStore.showToast(`${msg.library.importSuccessPrefix}《${imported.title}》`, 'success');
+    const toastTitle =
+      locale.value === 'en-US'
+        ? `${msg.library.importSuccessPrefix} "${imported.title}"`
+        : `${msg.library.importSuccessPrefix}《${imported.title}》`;
+    uiStore.showToast(toastTitle, 'success');
     activeTab.value = 'repertoire';
     activeFilter.value = 'custom';
     importedSwitchSeq.value += 1;

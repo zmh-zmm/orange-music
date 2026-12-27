@@ -645,6 +645,7 @@ export const enUSMessages: LocaleMessages = {
     clearConfirmActionBtn: 'Permanently Clear',
     exportedToast: 'Exported offline backup JSON',
     importedToast: 'Imported and merged backup',
+    importBackupTooLargeWarn: 'Backup file is too large (10 MB max). Please check the selected JSON file.',
     importErrorFallback: 'Invalid backup file format',
     seededToast: 'Reset demo history',
     clearedToast: 'Cleared practice history, takes, imported scores, favorites & profile preferences (theme and language kept)',

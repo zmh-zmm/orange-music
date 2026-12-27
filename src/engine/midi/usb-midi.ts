@@ -18,6 +18,8 @@ export class UsbMidiDriver {
   private midiAccess: MIDIAccess | null = null;
   private callbacks: UsbMidiDriverCallbacks;
   private boundInputs = new Map<string, MIDIInput>();
+  private activeMidisByInput = new Map<string, Set<number>>();
+  private sustainByInput = new Map<string, boolean>();
 
   constructor(callbacks: UsbMidiDriverCallbacks) {
     this.callbacks = callbacks;
@@ -39,15 +41,48 @@ export class UsbMidiDriver {
   }
 
   disconnect(): void {
+    for (const id of this.boundInputs.keys()) {
+      this.flushInput(id);
+    }
     for (const input of this.boundInputs.values()) {
       input.onmidimessage = null;
     }
     this.boundInputs.clear();
+    this.activeMidisByInput.clear();
+    this.sustainByInput.clear();
     if (this.midiAccess) {
       this.midiAccess.onstatechange = null;
       this.midiAccess = null;
     }
     this.callbacks.onDevicesChanged([]);
+  }
+
+  private flushInput(inputId: string): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const midis = this.activeMidisByInput.get(inputId);
+    if (midis) {
+      for (const midi of midis) {
+        this.callbacks.onNoteEvent({
+          type: 'noteOff',
+          midi,
+          velocity: 0,
+          timestampMs: now,
+          source: 'usb',
+        });
+      }
+      midis.clear();
+    }
+    this.activeMidisByInput.delete(inputId);
+    if (this.sustainByInput.get(inputId)) {
+      this.sustainByInput.set(inputId, false);
+      this.callbacks.onControlChange({
+        controller: 64,
+        value: 0,
+        timestampMs: now,
+        source: 'usb',
+      });
+    }
+    this.sustainByInput.delete(inputId);
   }
 
   private syncInputs(): string[] {
@@ -61,7 +96,8 @@ export class UsbMidiDriver {
         activeIds.add(input.id);
         names.push(input.name || `MIDI Device (${input.id.slice(0, 6)})`);
         if (!this.boundInputs.has(input.id)) {
-          input.onmidimessage = (event: MIDIMessageEvent) => this.handleMidiMessage(event);
+          input.onmidimessage = (event: MIDIMessageEvent) =>
+            this.handleMidiMessage(input.id, event);
           this.boundInputs.set(input.id, input);
         }
       }
@@ -71,6 +107,7 @@ export class UsbMidiDriver {
       if (!activeIds.has(id)) {
         input.onmidimessage = null;
         this.boundInputs.delete(id);
+        this.flushInput(id);
       }
     }
 
@@ -78,7 +115,7 @@ export class UsbMidiDriver {
     return names;
   }
 
-  private handleMidiMessage(event: MIDIMessageEvent): void {
+  private handleMidiMessage(inputId: string, event: MIDIMessageEvent): void {
     const data = event.data;
     if (!data || data.length < 2) return;
 
@@ -87,11 +124,19 @@ export class UsbMidiDriver {
     const channel = status & 0x0f;
     const data1 = data[1] & 0x7f;
     const data2 = data.length > 2 ? data[2] & 0x7f : 0;
-    const timestampMs = performance.now();
+    const timestampMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
     if (command === 0x90) {
+      const type = data2 > 0 ? 'noteOn' : 'noteOff';
+      const set = this.activeMidisByInput.get(inputId) ?? new Set<number>();
+      if (type === 'noteOn') {
+        set.add(data1);
+      } else {
+        set.delete(data1);
+      }
+      this.activeMidisByInput.set(inputId, set);
       this.callbacks.onNoteEvent({
-        type: data2 > 0 ? 'noteOn' : 'noteOff',
+        type,
         midi: data1,
         velocity: data2,
         timestampMs,
@@ -99,6 +144,7 @@ export class UsbMidiDriver {
         channel,
       });
     } else if (command === 0x80) {
+      this.activeMidisByInput.get(inputId)?.delete(data1);
       this.callbacks.onNoteEvent({
         type: 'noteOff',
         midi: data1,
@@ -108,6 +154,9 @@ export class UsbMidiDriver {
         channel,
       });
     } else if (command === 0xb0) {
+      if (data1 === 64) {
+        this.sustainByInput.set(inputId, data2 >= 64);
+      }
       this.callbacks.onControlChange({
         controller: data1,
         value: data2,

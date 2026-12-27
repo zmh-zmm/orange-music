@@ -301,8 +301,12 @@ export class ScoreFollower {
         const allMatched = step.notes.every((n) => this.currentStepMatchedNoteIds.has(n.id));
         if (!allMatched && step.beatStart + 0.45 < currentBeat) {
           // 已经明显走过该步进拍位，标记未弹到的音符为 missed 并推进光标
+          const prevStepIdx = this.currentStepIdx;
           this.markRemainingAsMissed(step);
           this.moveNextStep();
+          if (this.currentStepIdx <= prevStepIdx) {
+            break;
+          }
         } else {
           break;
         }

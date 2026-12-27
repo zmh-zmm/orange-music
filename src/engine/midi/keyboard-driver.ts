@@ -167,6 +167,14 @@ export class KeyboardPianoDriver {
   }
 
   private shouldIgnoreTarget(target: EventTarget | null, code?: string): boolean {
+    if (
+      typeof document !== 'undefined' &&
+      document.querySelector(
+        '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]'
+      )
+    ) {
+      return true;
+    }
     if (!(target instanceof HTMLElement)) return false;
     const tag = target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {

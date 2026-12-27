@@ -93,7 +93,8 @@ export const useSessionStore = defineStore('session', () => {
   let busCcUnsub: (() => void) | null = null;
   let busShortcutUnsub: (() => void) | null = null;
   let practiceTempoTimer: number | null = null;
-  let tempoStartMs = 0;
+  let tempoCurrentBeat = 0;
+  let lastTempoTickMs = 0;
   let explicitSeekMeasure: number | null = null;
 
   const hasRecordedAssessmentNotes = computed(
@@ -225,7 +226,8 @@ export const useSessionStore = defineStore('session', () => {
       initialMeasure: isPractice && !loopEnabled.value ? initialMeasure : undefined,
       onLoopRestart: () => {
         if (practiceAdvanceMode.value === 'tempo') {
-          tempoStartMs = performance.now();
+          tempoCurrentBeat = follower.value?.getCurrentStep()?.beatStart ?? 0;
+          lastTempoTickMs = performance.now();
         }
       },
       onComplete: () => {
@@ -306,12 +308,15 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   function setHandFilter(hand: HandPart): void {
-    if (mode.value === 'assessment') return;
+    if (mode.value === 'assessment' || handFilter.value === hand) return;
+    stopSession(false);
     handFilter.value = hand;
     rebuildFollower();
   }
 
   function setPracticeAdvanceMode(adv: PracticeAdvanceMode): void {
+    if (practiceAdvanceMode.value === adv) return;
+    stopSession(false);
     practiceAdvanceMode.value = adv;
     rebuildFollower();
   }
@@ -326,6 +331,7 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   function setLoopRange(enabled: boolean, startM: number, endM: number): void {
+    stopSession(false);
     loopEnabled.value = enabled;
     explicitSeekMeasure = null;
     const maxM = parsedScore.value?.totalMeasures ?? 1;
@@ -348,6 +354,8 @@ export const useSessionStore = defineStore('session', () => {
     practiceCompleted.value = false;
     const snap = follower.value.seekToMeasure(clamped);
     applyFollowerSnapshot(snap);
+    tempoCurrentBeat = follower.value.getCurrentStep()?.beatStart ?? 0;
+    lastTempoTickMs = performance.now();
     if (practiceAdvanceMode.value === 'tempo' && isSessionActive.value && !isPaused.value) {
       startPracticeTempoLoop();
     }
@@ -464,6 +472,9 @@ export const useSessionStore = defineStore('session', () => {
     }
     if (!busShortcutUnsub) {
       busShortcutUnsub = engineRuntime.inputBus.onShortcut((sc) => {
+        if (mode.value === 'assessment' && sc.action === 'pause') {
+          return;
+        }
         if (
           mode.value === 'assessment' &&
           isSessionActive.value &&
@@ -523,19 +534,26 @@ export const useSessionStore = defineStore('session', () => {
   function startPracticeTempoLoop(): void {
     stopPracticeTempoLoop();
     if (mode.value !== 'practice' || practiceAdvanceMode.value !== 'tempo') return;
-    tempoStartMs = performance.now();
-    const score = parsedScore.value;
-    const baseBeat =
-      loopEnabled.value && follower.value?.getFilteredSteps()[0]
-        ? follower.value.getFilteredSteps()[0].beatStart
-        : score?.steps[0]?.beatStart ?? 0;
+    tempoCurrentBeat = follower.value?.getCurrentStep()?.beatStart ?? 0;
+    lastTempoTickMs = performance.now();
 
     practiceTempoTimer = window.setInterval(() => {
-      if (!isSessionActive.value || isPaused.value || !follower.value) return;
-      const elapsedSec = (performance.now() - tempoStartMs) / 1000;
-      const currentBeat = baseBeat + (elapsedSec * practiceBpm.value) / 60;
-      follower.value.advanceToBeat(currentBeat);
-      applyFollowerSnapshot(follower.value.getSnapshot());
+      const now = performance.now();
+      if (!isSessionActive.value || isPaused.value || !follower.value) {
+        lastTempoTickMs = now;
+        return;
+      }
+      const dtSec = Math.max(0, Math.min(0.25, (now - lastTempoTickMs) / 1000));
+      lastTempoTickMs = now;
+      tempoCurrentBeat += dtSec * (practiceBpm.value / 60);
+      follower.value.advanceToBeat(tempoCurrentBeat);
+      const snap = follower.value.getSnapshot();
+      if (
+        snap.currentStepIndex !== currentStepIndex.value ||
+        snap.judgmentVersion !== judgmentVersion.value
+      ) {
+        applyFollowerSnapshot(snap);
+      }
     }, 40);
   }
 
@@ -623,13 +641,16 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   function togglePause(): void {
-    if (!isSessionActive.value) return;
+    if (!isSessionActive.value || mode.value === 'assessment') return;
     isPaused.value = !isPaused.value;
     if (isPaused.value) {
       engineRuntime.metronome.stop();
       deviceStore.stopMockPlayback();
-    } else if (metronomeEnabled.value || mode.value === 'assessment') {
-      startMetronomeForMode(false);
+    } else {
+      lastTempoTickMs = performance.now();
+      if (metronomeEnabled.value) {
+        startMetronomeForMode(false);
+      }
     }
   }
 
@@ -670,6 +691,9 @@ export const useSessionStore = defineStore('session', () => {
       syncAudioLock();
       if (metronomeEnabled.value && !engineRuntime.metronome.isRunning()) {
         startMetronomeForMode(false);
+      }
+      if (practiceAdvanceMode.value === 'tempo' && practiceTempoTimer === null) {
+        startPracticeTempoLoop();
       }
     }
 

@@ -354,8 +354,54 @@ function drawWaterfallFrame(nowMs: number): boolean {
       if (n.beatStart > winEndBeat) break;
       if (n.beatEnd < winStartBeat) continue;
 
-      const clampedMidi = Math.max(bounds.minMidi, Math.min(bounds.maxMidi, n.midi));
-      const slot = slots.get(clampedMidi);
+      const bottomY = hitY - (n.beatStart - visualBeat) * pxPerBeat;
+      const rawTopY = hitY - (n.beatEnd - visualBeat) * pxPerBeat;
+      const barH = Math.max(9, bottomY - rawTopY - 2);
+      const barY = bottomY - barH;
+
+      if (barY > hitY + 4 || bottomY < -4) continue;
+
+      const outOfLoop = loopActive && (n.measureNumber < loopStart || n.measureNumber > loopEnd);
+      const state = judgments[n.id] ?? 'pending';
+
+      // 超界音符（< minMidi 或 > maxMidi）不再堆叠在 C3/C6 实体键槽，而是在左/右画布边缘绘制纤细提示边带
+      if (n.midi < bounds.minMidi || n.midi > bounds.maxMidi) {
+        const isLow = n.midi < bounds.minMidi;
+        const label = isLow ? `◂ ${n.pitchName}` : `${n.pitchName} ▸`;
+        const stripW = barH >= 13 ? 34 : 10;
+        const stripX = isLow ? 3 : Math.max(3, W - stripW - 3);
+        const edgeFill =
+          state === 'correct'
+            ? 'rgba(74, 222, 128, 0.85)'
+            : state === 'wrong'
+              ? 'rgba(248, 113, 113, 0.85)'
+              : state === 'missed'
+                ? 'rgba(87, 83, 78, 0.65)'
+                : n.hand === 'right'
+                  ? 'rgba(245, 158, 11, 0.82)'
+                  : 'rgba(56, 189, 248, 0.82)';
+
+        ctx.save();
+        ctx.globalAlpha = outOfLoop ? 0.25 : 0.88;
+        drawRoundRect(ctx, stripX, barY, stripW, barH, Math.min(4, barH * 0.35));
+        ctx.fillStyle = edgeFill;
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.stroke();
+
+        if (barH >= 13) {
+          ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(label, stripX + stripW / 2, barY + barH / 2, stripW - 4);
+        }
+        ctx.restore();
+        continue;
+      }
+
+      const slot = slots.get(n.midi);
       if (!slot) continue;
 
       const padX = slot.isBlack ? 0.5 : 1.0;
@@ -365,22 +411,9 @@ function drawWaterfallFrame(nowMs: number): boolean {
       const barW = Math.max(4, rawW - padX * 2);
       if (barX + barW < 0 || barX > W) continue;
 
-      const bottomY = hitY - (n.beatStart - visualBeat) * pxPerBeat;
-      const rawTopY = hitY - (n.beatEnd - visualBeat) * pxPerBeat;
-      const barH = Math.max(9, bottomY - rawTopY - 2);
-      const barY = bottomY - barH;
-
-      if (barY > hitY + 4 || bottomY < -4) continue;
-
-      const outOfLoop = loopActive && (n.measureNumber < loopStart || n.measureNumber > loopEnd);
-      const outOfRange = n.midi < bounds.minMidi || n.midi > bounds.maxMidi;
-      const state = judgments[n.id] ?? 'pending';
-
       ctx.save();
       if (outOfLoop) {
         ctx.globalAlpha = 0.25;
-      } else if (outOfRange) {
-        ctx.globalAlpha = 0.5;
       }
 
       let topColor: string;
@@ -595,6 +628,8 @@ watch(
 watch(
   [
     () => props.rangeMode,
+    () => props.viewportStartRatio,
+    () => props.viewportEndRatio,
     () => props.hideVirtualKeyboard,
     () => props.showBlackKeyLabels,
     () => props.loopEnabled,

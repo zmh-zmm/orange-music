@@ -128,6 +128,7 @@ function clearPlaybackTimers(): void {
   }
   playbackTimers.clear();
   playingSlotIndex.value = null;
+  engineRuntime.instrument.stopChannel('ear-demo', true);
 }
 
 function clearNextChallengeTimer(): void {
@@ -175,26 +176,20 @@ function setNoteCount(raw: string): void {
 }
 
 function ensureAudioReady(): void {
-  const r = instrumentStore.routing;
-  const needsGrandGuard =
-    r.primaryInstrument === 'percussion' ||
-    (r.layerEnabled && r.layerInstrument === 'percussion') ||
-    (r.splitEnabled && r.leftInstrument === 'percussion') ||
-    r.splitEnabled;
   engineRuntime.inputBus.setLowKeyShortcutsSuspended(true);
-  engineRuntime.instrument.setForceGrandPianoOnly(needsGrandGuard);
+  engineRuntime.instrument.setForceGrandPianoOnly(true);
   deviceStore.setAudioAllowed(true);
   engineRuntime.instrument.setMuted(false);
   engineRuntime.instrument.unlockSync();
-  engineRuntime.instrument.preloadActive();
+  engineRuntime.instrument.preloadInstruments(['grand_piano']);
 }
 
 function playSingleTone(midi: number, durationMs = 460): void {
   ensureAudioReady();
-  engineRuntime.instrument.noteOn(midi, 86);
+  engineRuntime.instrument.noteOn(midi, 86, 'grand_piano', 1.0, 'ear-demo');
   const offTid = window.setTimeout(() => {
     playbackTimers.delete(offTid);
-    engineRuntime.instrument.noteOff(midi);
+    engineRuntime.instrument.noteOff(midi, 'grand_piano', 'ear-demo');
   }, durationMs);
   playbackTimers.add(offTid);
 }
@@ -212,11 +207,11 @@ function playMelody(): void {
     const startTid = window.setTimeout(() => {
       playbackTimers.delete(startTid);
       playingSlotIndex.value = idx;
-      engineRuntime.instrument.noteOn(midi, 88);
+      engineRuntime.instrument.noteOn(midi, 88, 'grand_piano', 1.0, 'ear-demo');
 
       const stopTid = window.setTimeout(() => {
         playbackTimers.delete(stopTid);
-        engineRuntime.instrument.noteOff(midi);
+        engineRuntime.instrument.noteOff(midi, 'grand_piano', 'ear-demo');
         if (idx === seq.length - 1) {
           playingSlotIndex.value = null;
           if (statusBanner.value === 'playing') {
@@ -238,7 +233,7 @@ function revealCurrentHint(): void {
 }
 
 function handlePlayedMidi(midi: number): void {
-  if (statusBanner.value === 'completed') return;
+  if (statusBanner.value === 'completed' || statusBanner.value === 'playing') return;
 
   totalAttempts.value += 1;
   const outcome = evaluateEarAttempt(
@@ -300,6 +295,8 @@ onBeforeUnmount(() => {
   clearNextChallengeTimer();
   busUnsub?.();
   busUnsub = null;
+  engineRuntime.inputBus.setLowKeyShortcutsSuspended(false);
+  engineRuntime.instrument.setForceGrandPianoOnly(false);
   engineRuntime.instrument.stopAll(true);
 });
 </script>
@@ -561,7 +558,7 @@ onBeforeUnmount(() => {
       </div>
 
       <PianoKeyboard
-        :studio-mode="true"
+        :studio-mode="false"
         mode="practice"
         :expected-next-notes="[]"
         :last-feedback="lastFeedback"

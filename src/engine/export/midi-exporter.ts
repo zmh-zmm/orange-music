@@ -224,17 +224,27 @@ function buildMusicTrack(params: {
   const messages: ScheduledTrackMessage[] = [];
   let seq = 0;
 
-  // Initial GM program on default non-percussion channel
+  // 预扫描本轨全部非打击乐乐器通道集合，于 tick 0 统一发送 Program Change
   const channelProgram = new Map<number, number>();
-  const initChannel = resolveChannelForInstrument(defaultInstrument);
-  if (initChannel !== 9) {
-    const prog = GM_PROGRAM_MAP[defaultInstrument] ?? 0;
-    channelProgram.set(initChannel, prog);
-    messages.push({
-      tick: 0,
-      order: seq++,
-      bytes: [0xc0 | initChannel, prog],
-    });
+  const nonPercussionChannels: number[] = [];
+  const preScannedInstruments = new Set<InstrumentId>();
+  preScannedInstruments.add(defaultInstrument);
+  for (const { ev } of sorted) {
+    preScannedInstruments.add(resolveEventInstrument(ev, defaultInstrument));
+  }
+  for (const inst of preScannedInstruments) {
+    const ch = resolveChannelForInstrument(inst);
+    if (ch === 9) continue;
+    const prog = GM_PROGRAM_MAP[inst] ?? 0;
+    if (!channelProgram.has(ch)) {
+      channelProgram.set(ch, prog);
+      nonPercussionChannels.push(ch);
+      messages.push({
+        tick: 0,
+        order: seq++,
+        bytes: [0xc0 | ch, prog],
+      });
+    }
   }
 
   // Active note count per `${channel}:${midi}` for dangling-note auto-closing
@@ -306,11 +316,9 @@ function buildMusicTrack(params: {
     } else if (ev.type === 'cc' && typeof ev.controller === 'number') {
       const cc = clampMidiByte(ev.controller, 0, 127);
       const val = clampMidiByte(ev.value ?? 0, 0, 127);
-      // CC64 延音广播至本轨已使用的所有非打击乐声部通道（如 Layer 钢琴 + 弦乐）
+      // CC64 延音仅广播至本轨预扫描出的非打击乐声部通道集合，绝不向 Channel 9 鼓组发 CC64
       const targetChannels =
-        cc === 64 && channelProgram.size > 0
-          ? Array.from(channelProgram.keys())
-          : [channel];
+        cc === 64 ? nonPercussionChannels : channel === 9 ? [] : [channel];
       for (const ch of targetChannels) {
         if (cc === 64) {
           if (val >= 64) {

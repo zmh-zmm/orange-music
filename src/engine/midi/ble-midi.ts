@@ -289,6 +289,8 @@ export class BleMidiDriver {
   private callbacks: BleDriverCallbacks;
   private valueHandler: ((ev: Event) => void) | null = null;
   private disconnectHandler: (() => void) | null = null;
+  private activeMidis = new Set<number>();
+  private sustainDown = false;
 
   constructor(callbacks: BleDriverCallbacks) {
     this.callbacks = callbacks;
@@ -312,43 +314,70 @@ export class BleMidiDriver {
       throw err;
     }
 
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService(BLE_MIDI_SERVICE_UUID);
-    const characteristic = await service.getCharacteristic(BLE_MIDI_CHARACTERISTIC_UUID);
+    try {
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(BLE_MIDI_SERVICE_UUID);
+      const characteristic = await service.getCharacteristic(BLE_MIDI_CHARACTERISTIC_UUID);
 
-    this.device = device;
-    this.characteristic = characteristic;
+      this.device = device;
+      this.characteristic = characteristic;
 
-    this.valueHandler = (ev: Event) => {
-      const target = ev.target as WebBluetoothCharacteristicLike | null;
-      const dataView = target?.value;
-      if (!dataView) return;
-      const bytes = new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
-      const parsed = parseBleMidiPacket(bytes, performance.now());
-      for (const note of parsed.noteEvents) {
-        this.callbacks.onNoteEvent(note);
-      }
-      for (const cc of parsed.controlEvents) {
-        this.callbacks.onControlChange(cc);
-      }
-    };
+      this.valueHandler = (ev: Event) => {
+        const target = ev.target as WebBluetoothCharacteristicLike | null;
+        const dataView = target?.value;
+        if (!dataView) return;
+        const bytes = new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+        const parsed = parseBleMidiPacket(bytes, performance.now());
+        for (const note of parsed.noteEvents) {
+          if (note.type === 'noteOn' && note.velocity > 0) {
+            this.activeMidis.add(note.midi);
+          } else {
+            this.activeMidis.delete(note.midi);
+          }
+          this.callbacks.onNoteEvent(note);
+        }
+        for (const cc of parsed.controlEvents) {
+          if (cc.controller === 64) {
+            this.sustainDown = cc.value >= 64;
+          }
+          this.callbacks.onControlChange(cc);
+        }
+      };
 
-    this.disconnectHandler = () => {
+      this.disconnectHandler = () => {
+        this.flushActiveInputs();
+        this.cleanupListeners();
+        this.device = null;
+        this.characteristic = null;
+        this.callbacks.onDisconnect();
+      };
+
+      characteristic.addEventListener('characteristicvaluechanged', this.valueHandler);
+      device.addEventListener('gattserverdisconnected', this.disconnectHandler);
+      await characteristic.startNotifications();
+
+      return {
+        deviceName: device.name || 'BLE-MIDI Piano',
+        deviceId: device.id,
+      };
+    } catch (err) {
+      this.flushActiveInputs();
       this.cleanupListeners();
-      this.callbacks.onDisconnect();
-    };
-
-    characteristic.addEventListener('characteristicvaluechanged', this.valueHandler);
-    device.addEventListener('gattserverdisconnected', this.disconnectHandler);
-    await characteristic.startNotifications();
-
-    return {
-      deviceName: device.name || 'BLE-MIDI Piano',
-      deviceId: device.id,
-    };
+      if (device.gatt?.connected) {
+        try {
+          device.gatt.disconnect();
+        } catch {
+          // ignore disconnect cleanup error
+        }
+      }
+      this.device = null;
+      this.characteristic = null;
+      throw err;
+    }
   }
 
   async disconnect(): Promise<void> {
+    this.flushActiveInputs();
     try {
       if (this.characteristic) {
         await this.characteristic.stopNotifications();
@@ -362,6 +391,29 @@ export class BleMidiDriver {
     }
     this.device = null;
     this.characteristic = null;
+  }
+
+  private flushActiveInputs(): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    for (const midi of this.activeMidis) {
+      this.callbacks.onNoteEvent({
+        type: 'noteOff',
+        midi,
+        velocity: 0,
+        timestampMs: now,
+        source: 'ble',
+      });
+    }
+    this.activeMidis.clear();
+    if (this.sustainDown) {
+      this.sustainDown = false;
+      this.callbacks.onControlChange({
+        controller: 64,
+        value: 0,
+        timestampMs: now,
+        source: 'ble',
+      });
+    }
   }
 
   private cleanupListeners(): void {

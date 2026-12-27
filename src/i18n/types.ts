@@ -640,6 +640,7 @@ export interface LocaleMessages {
     clearConfirmActionBtn: string;
     exportedToast: string;
     importedToast: string;
+    importBackupTooLargeWarn: string;
     importErrorFallback: string;
     seededToast: string;
     clearedToast: string;

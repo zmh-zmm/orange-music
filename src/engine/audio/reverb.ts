@@ -216,6 +216,28 @@ export class StereoConvolutionReverb {
     return this.activeSlot;
   }
 
+  setReverb(preset: ReverbPresetId, wet: number): void {
+    const clampedWet = Math.max(0, Math.min(0.8, wet));
+    this.wetAmount = clampedWet;
+    if (this.currentPreset === preset) {
+      this.applyMixRamped(false);
+      return;
+    }
+    this.currentPreset = preset;
+
+    if (preset === 'dry') {
+      this.fadeOutActiveToDry();
+      return;
+    }
+
+    const buffer = this.getOrCreatePresetBuffer(preset);
+    if (buffer) {
+      this.crossfadeToBuffer(buffer);
+    } else {
+      this.applyMixRamped(false);
+    }
+  }
+
   setPreset(preset: ReverbPresetId): void {
     if (this.currentPreset === preset) return;
     this.currentPreset = preset;

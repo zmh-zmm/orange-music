@@ -649,6 +649,9 @@ export function parseMidiArrayBuffer(
   if (candidateNotes.length === 0) {
     throw new Error('MIDI 文件中未检测到有效钢琴音符。');
   }
+  if (candidateNotes.length > 50_000) {
+    throw new Error('MIDI 文件音符数量超过 50,000 个安全上限，请精简音轨或分乐章后再导入。');
+  }
 
   // 构建 Tempo Map
   rawTempoChanges.sort((a, b) => a.tick - b.tick);
@@ -690,7 +693,12 @@ export function parseMidiArrayBuffer(
   const finalRawNotes = cleanedNotes.length > 0 ? cleanedNotes : candidateNotes;
 
   // 加权主速度
-  const maxEndTick = Math.max(...finalRawNotes.map((n) => n.endTick), ticksPerQuarter * 4);
+  let maxEndTick = ticksPerQuarter * 4;
+  for (let i = 0; i < finalRawNotes.length; i++) {
+    if (finalRawNotes[i].endTick > maxEndTick) {
+      maxEndTick = finalRawNotes[i].endTick;
+    }
+  }
   let weightedBpmSum = 0;
   let totalTickSpan = 0;
   for (let i = 0; i < tempoSegments.length; i++) {
@@ -725,10 +733,13 @@ export function parseMidiArrayBuffer(
     beatType: timeSigMap[0].beatType,
   };
 
-  const maxBeatEnd = Math.max(
-    initialTimeSig.beats * (4 / initialTimeSig.beatType),
-    ...finalRawNotes.map((n) => n.endTick / ticksPerQuarter)
-  );
+  let maxBeatEnd = initialTimeSig.beats * (4 / initialTimeSig.beatType);
+  for (let i = 0; i < finalRawNotes.length; i++) {
+    const endBeat = finalRawNotes[i].endTick / ticksPerQuarter;
+    if (endBeat > maxBeatEnd) {
+      maxBeatEnd = endBeat;
+    }
+  }
 
   const getBpmAtBeat = (beat: number): number => {
     const tick = beat * ticksPerQuarter;
@@ -753,6 +764,9 @@ export function parseMidiArrayBuffer(
   let cursorBeat = 0;
   let measureIdx = 0;
   while (cursorBeat < maxBeatEnd - 0.01 || measureIdx === 0) {
+    if (measureIdx >= 1000) {
+      throw new Error('MIDI 文件小节数超过 1,000 小节安全上限，请分段后再导入。');
+    }
     const ts = getTimeSigAtBeat(cursorBeat);
     const mLen = Math.max(0.25, ts.beats * (4 / ts.beatType));
     measures.push({
@@ -763,21 +777,25 @@ export function parseMidiArrayBuffer(
       beats: ts.beats,
       beatType: ts.beatType,
       bpm: getBpmAtBeat(cursorBeat),
-      firstStepIndex: 0,
-      lastStepIndex: 0,
+      firstStepIndex: -1,
+      lastStepIndex: -1,
     });
     cursorBeat += mLen;
     measureIdx++;
-    if (measureIdx > 2000) break;
   }
 
   const findMeasureForBeat = (beat: number): ScoreMeasureMeta => {
-    for (let i = 0; i < measures.length; i++) {
-      if (beat < measures[i].endBeat - 0.005 || i === measures.length - 1) {
-        return measures[i];
+    let lo = 0;
+    let hi = measures.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (beat < measures[mid].endBeat - 0.005) {
+        hi = mid;
+      } else {
+        lo = mid + 1;
       }
     }
-    return measures[measures.length - 1];
+    return measures[lo] ?? measures[measures.length - 1];
   };
 
   // 智能左右手分配
@@ -839,15 +857,23 @@ export function parseMidiArrayBuffer(
     lastStep.notes.push(n);
   }
 
-  for (const m of measures) {
-    const inside = steps.filter((s) => s.measureNumber === m.measureNumber);
-    if (inside.length > 0) {
-      m.firstStepIndex = inside[0].stepIndex;
-      m.lastStepIndex = inside[inside.length - 1].stepIndex;
+  const stepBoundsByMeasure = new Map<number, { first: number; last: number }>();
+  for (const step of steps) {
+    const cur = stepBoundsByMeasure.get(step.measureNumber);
+    if (!cur) {
+      stepBoundsByMeasure.set(step.measureNumber, {
+        first: step.stepIndex,
+        last: step.stepIndex,
+      });
     } else {
-      m.firstStepIndex = Math.max(0, steps.length - 1);
-      m.lastStepIndex = m.firstStepIndex;
+      cur.last = step.stepIndex;
     }
+  }
+
+  for (const m of measures) {
+    const bounds = stepBoundsByMeasure.get(m.measureNumber);
+    m.firstStepIndex = bounds?.first ?? -1;
+    m.lastStepIndex = bounds?.last ?? -1;
   }
 
   rawPedals.sort((a, b) => a.tick - b.tick);
@@ -868,10 +894,13 @@ export function parseMidiArrayBuffer(
   const composer = options.composerOverride?.trim() || 'Imported MIDI';
 
   const totalBeats = measures[measures.length - 1]?.endBeat ?? 4;
-  const lastNoteEndSec = Math.max(
-    ...scoreNotes.map((n) => n.startTimeSec + n.durationSec),
-    (totalBeats * 60) / Math.max(1, targetBpm)
-  );
+  let lastNoteEndSec = (totalBeats * 60) / Math.max(1, targetBpm);
+  for (let i = 0; i < scoreNotes.length; i++) {
+    const endSec = scoreNotes[i].startTimeSec + scoreNotes[i].durationSec;
+    if (endSec > lastNoteEndSec) {
+      lastNoteEndSec = endSec;
+    }
+  }
 
   const musicXml = buildQuantizedMusicXmlFromParsed(
     {

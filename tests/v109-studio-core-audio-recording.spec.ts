@@ -207,7 +207,7 @@ describe('v1.0.9 Studio Core Audio, Layer Fidelity & Dual-Track Hardening', () =
     expect(practiceSrc).toContain("r.splitEnabled && r.leftInstrument === 'percussion'");
     const earSrc = readFileSync(resolve(ROOT, 'src/views/EarTrainingView.vue'), 'utf8');
     expect(earSrc).toContain('engineRuntime.inputBus.setLowKeyShortcutsSuspended(true)');
-    expect(earSrc).toContain('engineRuntime.instrument.setForceGrandPianoOnly(needsGrandGuard)');
+    expect(earSrc).toContain('engineRuntime.instrument.setForceGrandPianoOnly(true)');
   });
 
   it('4. A0-B0 琴房透传、虚拟键盘 pointerId 防划过断音、37 键八度平移与副音色滑条对齐公式', async () => {
@@ -342,14 +342,14 @@ describe('v1.0.9 Studio Core Audio, Layer Fidelity & Dual-Track Hardening', () =
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.1.0');
-    expect(APP_CONFIG.version).toBe('v1.1.0');
+    expect(pkg.version).toBe('1.1.1');
+    expect(APP_CONFIG.version).toBe('v1.1.1');
 
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(rootCredits).toBe(publicCredits);
-    expect(rootCredits).toContain('v1.1.0');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.0');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.0');
+    expect(rootCredits).toContain('v1.1.1');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.1');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.1');
   });
 });

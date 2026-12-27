@@ -376,6 +376,22 @@ function handlePointerUp(midi: number, e?: PointerEvent): void {
   deviceStore.triggerVirtualKey(midi, false);
 }
 
+function releaseHeldVirtualKeys(): void {
+  if (activePointers.size === 0) return;
+  for (const midi of activePointers.values()) {
+    deviceStore.triggerVirtualKey(midi, false);
+  }
+  activePointers.clear();
+}
+
+watch(
+  [range37Bounds, () => props.rangeMode],
+  () => {
+    releaseHeldVirtualKeys();
+  },
+  { flush: 'sync' }
+);
+
 watch(
   () => [props.rangeMode, props.isExpanded],
   () => {
@@ -441,10 +457,7 @@ const keyTrackHeightClass = computed(() => {
 });
 
 onBeforeUnmount(() => {
-  for (const midi of activePointers.values()) {
-    deviceStore.triggerVirtualKey(midi, false);
-  }
-  activePointers.clear();
+  releaseHeldVirtualKeys();
   busUnsub?.();
   viewportResizeObserver?.disconnect();
   viewportResizeObserver = null;

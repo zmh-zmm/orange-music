@@ -846,7 +846,7 @@ function startMomentum(): void {
 }
 
 function handleTouchStart(e: TouchEvent): void {
-  if (!props.isExpanded || e.touches.length !== 1) return;
+  if (!props.isExpanded || !props.isRotated || e.touches.length !== 1) return;
   stopMomentum();
   userTouching = true;
   pauseAutoFollowTemporarily();
@@ -858,7 +858,7 @@ function handleTouchStart(e: TouchEvent): void {
 }
 
 function handleTouchMove(e: TouchEvent): void {
-  if (!props.isExpanded || !userTouching || e.touches.length !== 1) return;
+  if (!props.isExpanded || !props.isRotated || !userTouching || e.touches.length !== 1) return;
   const container = scrollContainerRef.value;
   if (!container) return;
 
@@ -866,15 +866,11 @@ function handleTouchMove(e: TouchEvent): void {
   const now = performance.now();
   const dt = Math.max(8, now - lastDragTime);
 
-  // 旋转 90° 后，物理手指左右滑动方向落在 screen Y 轴；正横屏下落在 screen X 轴
-  const deltaAlongStaff = props.isRotated
-    ? t.clientY - lastDragClientY
-    : t.clientX - lastDragClientX;
+  // 旋转 90° 后，物理手指左右滑动方向落在 screen Y 轴
+  const deltaAlongStaff = t.clientY - lastDragClientY;
 
-  if (props.isRotated || Math.abs(t.clientX - lastDragClientX) > Math.abs(t.clientY - lastDragClientY)) {
-    if (e.cancelable) {
-      e.preventDefault();
-    }
+  if (e.cancelable) {
+    e.preventDefault();
   }
 
   const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
@@ -890,7 +886,7 @@ function handleTouchMove(e: TouchEvent): void {
 }
 
 function handleTouchEnd(): void {
-  if (!props.isExpanded) return;
+  if (!props.isExpanded || !props.isRotated) return;
   userTouching = false;
   pauseAutoFollowTemporarily();
   startMomentum();

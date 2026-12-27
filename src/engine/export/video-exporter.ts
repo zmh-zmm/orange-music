@@ -15,6 +15,7 @@ export interface VideoExportOptions {
   title: string;
   subtitle?: string;
   signal?: AbortSignal;
+  playbackContext?: AudioContext;
   onProgress?: (phase: 'audio' | 'recording', pct: number) => void;
 }
 
@@ -384,6 +385,40 @@ function renderWaterfallFrame(
   }
 }
 
+async function resumeAudioContextSafely(
+  ctx: AudioContext,
+  timeoutMs = 1500,
+  signal?: AbortSignal
+): Promise<void> {
+  if (signal?.aborted) {
+    throw new DOMException('Export cancelled', 'AbortError');
+  }
+  if (ctx.state !== 'suspended') return;
+
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      fn();
+    };
+    const onAbort = () => {
+      finish(() => reject(new DOMException('Export cancelled', 'AbortError')));
+    };
+    const timer = window.setTimeout(() => {
+      finish(() => resolve());
+    }, timeoutMs);
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+    ctx
+      .resume()
+      .then(() => finish(() => resolve()))
+      .catch(() => finish(() => resolve()));
+  });
+}
+
 /**
  * 1280×720 纯前端瀑布流音画同步视频导出（支持随时通过 AbortSignal 安全中止）
  */
@@ -391,92 +426,12 @@ export async function exportRecordingToVideoBlob(
   session: RecordingSession,
   options: VideoExportOptions
 ): Promise<{ blob: Blob; ext: 'webm' | 'mp4' }> {
-  const support = detectVideoExportSupport();
-  if (!support.supported || !support.mimeType) {
-    throw new Error('Video export is not supported in this browser');
-  }
-
-  const { title, subtitle, signal, onProgress } = options;
-  if (signal?.aborted) {
-    throw new DOMException('Export cancelled', 'AbortError');
-  }
-
-  // 1. Offline-render hi-fi stereo AudioBuffer first (reusing WAV exporter pipeline)
-  onProgress?.('audio', 0);
-  const audioBuffer = await renderRecordingToAudioBuffer(session, {
-    sampleRate: 44100,
-    signal,
-    onProgress: (pct) => onProgress?.('audio', pct),
-  });
-  if (signal?.aborted) {
-    throw new DOMException('Export cancelled', 'AbortError');
-  }
-
-  const visualNotes = buildVisualNotes(session);
-  const totalSec = Math.max(1.2, audioBuffer.duration);
-  const metaLine =
-    subtitle ||
-    (isFreeplayRecording(session)
-      ? 'Studio Freeplay'
-      : `${session.detectedBpm || session.targetBpm || 90} BPM · ${session.stars}★`);
-
-  const width = 1280;
-  const height = 720;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx2d = canvas.getContext('2d');
-  if (!ctx2d) {
-    throw new Error('Unable to acquire 2D canvas context');
-  }
-
-  // Draw initial frame before starting MediaRecorder
-  renderWaterfallFrame(ctx2d, {
-    width,
-    height,
-    currentSec: 0,
-    totalSec,
-    notes: visualNotes,
-    title,
-    metaLine,
-  });
-
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) {
-    throw new Error('AudioContext is not supported in this browser');
-  }
-
-  const tempAudioCtx = new AudioCtx({ sampleRate: audioBuffer.sampleRate });
-  if (tempAudioCtx.state === 'suspended') {
-    await tempAudioCtx.resume().catch(() => {});
-  }
-
-  const streamDest = tempAudioCtx.createMediaStreamDestination();
-  const bufferSource = tempAudioCtx.createBufferSource();
-  bufferSource.buffer = audioBuffer;
-  // Route strictly to MediaStreamAudioDestinationNode (silent export, never disturbs speakers)
-  bufferSource.connect(streamDest);
-
-  const canvasStream = canvas.captureStream(30);
-  const combinedStream = new MediaStream([
-    ...canvasStream.getVideoTracks(),
-    ...streamDest.stream.getAudioTracks(),
-  ]);
-
-  let recorder: MediaRecorder;
-  try {
-    recorder = new MediaRecorder(combinedStream, {
-      mimeType: support.mimeType,
-      videoBitsPerSecond: 3_500_000,
-      audioBitsPerSecond: 192_000,
-    });
-  } catch {
-    recorder = new MediaRecorder(combinedStream, { mimeType: support.mimeType });
-  }
-
-  const chunks: Blob[] = [];
+  const { title, subtitle, signal, playbackContext, onProgress } = options;
+  let tempAudioCtx: AudioContext | null = playbackContext ?? null;
+  let bufferSource: AudioBufferSourceNode | null = null;
+  let canvasStream: MediaStream | null = null;
+  let combinedStream: MediaStream | null = null;
+  let recorder: MediaRecorder | null = null;
   let rafId: number | null = null;
   let fallbackTimer: number | null = null;
   let cleaned = false;
@@ -492,136 +447,235 @@ export async function exportRecordingToVideoBlob(
       window.clearTimeout(fallbackTimer);
       fallbackTimer = null;
     }
-    try {
-      bufferSource.stop();
-    } catch {
-      // already stopped
+    if (bufferSource) {
+      try {
+        bufferSource.stop();
+      } catch {
+        // already stopped
+      }
+      try {
+        bufferSource.disconnect();
+      } catch {
+        // ignore
+      }
     }
-    try {
-      bufferSource.disconnect();
-    } catch {
-      // ignore
-    }
-    if (recorder.state !== 'inactive') {
+    if (recorder && recorder.state !== 'inactive') {
       try {
         recorder.stop();
       } catch {
         // ignore
       }
     }
-    for (const track of combinedStream.getTracks()) {
-      try {
-        track.stop();
-      } catch {
-        // ignore
-      }
-    }
-    for (const track of canvasStream.getTracks()) {
-      try {
-        track.stop();
-      } catch {
-        // ignore
-      }
-    }
-    void tempAudioCtx.close().catch(() => {});
-  };
-
-  return await new Promise<{ blob: Blob; ext: 'webm' | 'mp4' }>((resolve, reject) => {
-    let settled = false;
-
-    const finishError = (err: unknown) => {
-      if (settled) return;
-      settled = true;
-      signal?.removeEventListener('abort', handleAbort);
-      cleanup();
-      reject(err);
-    };
-
-    const handleAbort = () => {
-      finishError(new DOMException('Export cancelled', 'AbortError'));
-    };
-
-    if (signal) {
-      if (signal.aborted) {
-        handleAbort();
-        return;
-      }
-      signal.addEventListener('abort', handleAbort, { once: true });
-    }
-
-    recorder.ondataavailable = (ev) => {
-      if (ev.data && ev.data.size > 0) {
-        chunks.push(ev.data);
-      }
-    };
-
-    recorder.onerror = () => {
-      finishError(new Error('MediaRecorder encountered an encoding error'));
-    };
-
-    recorder.onstop = () => {
-      if (settled) return;
-      settled = true;
-      signal?.removeEventListener('abort', handleAbort);
-      cleanup();
-      const blob = new Blob(chunks, { type: support.mimeType || 'video/webm' });
-      onProgress?.('recording', 100);
-      resolve({ blob, ext: support.ext });
-    };
-
-    onProgress?.('recording', 0);
-    recorder.start(250);
-    const startAudioTime = tempAudioCtx.currentTime;
-    const startWallMs = performance.now();
-    bufferSource.start(startAudioTime);
-
-    const stopRecordingGracefully = () => {
-      if (settled) return;
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      if (recorder.state !== 'inactive') {
+    if (combinedStream) {
+      for (const track of combinedStream.getTracks()) {
         try {
-          recorder.stop();
-        } catch (err) {
-          finishError(err);
+          track.stop();
+        } catch {
+          // ignore
         }
       }
-    };
-
-    const drawTick = () => {
-      if (settled) return;
-      const wallElapsed = (performance.now() - startWallMs) / 1000;
-      const audioElapsed = Math.max(0, tempAudioCtx.currentTime - startAudioTime);
-      const currentSec =
-        audioElapsed > 0.01 ? audioElapsed : wallElapsed;
-
-      renderWaterfallFrame(ctx2d, {
-        width,
-        height,
-        currentSec: Math.min(totalSec, currentSec),
-        totalSec,
-        notes: visualNotes,
-        title,
-        metaLine,
-      });
-
-      const pct = Math.min(99, Math.round((currentSec / totalSec) * 100));
-      onProgress?.('recording', pct);
-
-      if (currentSec >= totalSec) {
-        stopRecordingGracefully();
-        return;
+    }
+    if (canvasStream) {
+      for (const track of canvasStream.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          // ignore
+        }
       }
+    }
+    if (tempAudioCtx && tempAudioCtx.state !== 'closed') {
+      void tempAudioCtx.close().catch(() => {});
+    }
+  };
+
+  try {
+    const support = detectVideoExportSupport();
+    if (!support.supported || !support.mimeType) {
+      throw new Error('Video export is not supported in this browser');
+    }
+
+    if (signal?.aborted) {
+      throw new DOMException('Export cancelled', 'AbortError');
+    }
+
+    // 1. Offline-render hi-fi stereo AudioBuffer first (reusing WAV exporter pipeline)
+    onProgress?.('audio', 0);
+    const audioBuffer = await renderRecordingToAudioBuffer(session, {
+      sampleRate: 44100,
+      signal,
+      onProgress: (pct) => onProgress?.('audio', pct),
+    });
+    if (signal?.aborted) {
+      throw new DOMException('Export cancelled', 'AbortError');
+    }
+
+    const visualNotes = buildVisualNotes(session);
+    const totalSec = Math.max(1.2, audioBuffer.duration);
+    const metaLine =
+      subtitle ||
+      (isFreeplayRecording(session)
+        ? 'Studio Freeplay'
+        : `${session.detectedBpm || session.targetBpm || 90} BPM · ${session.stars}★`);
+
+    const width = 1280;
+    const height = 720;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx2d = canvas.getContext('2d');
+    if (!ctx2d) {
+      throw new Error('Unable to acquire 2D canvas context');
+    }
+
+    // Draw initial frame before starting MediaRecorder
+    renderWaterfallFrame(ctx2d, {
+      width,
+      height,
+      currentSec: 0,
+      totalSec,
+      notes: visualNotes,
+      title,
+      metaLine,
+    });
+
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) {
+      throw new Error('AudioContext is not supported in this browser');
+    }
+
+    if (!tempAudioCtx || tempAudioCtx.state === 'closed') {
+      tempAudioCtx = new AudioCtx();
+    }
+    await resumeAudioContextSafely(tempAudioCtx, 1500, signal);
+
+    const streamDest = tempAudioCtx.createMediaStreamDestination();
+    bufferSource = tempAudioCtx.createBufferSource();
+    bufferSource.buffer = audioBuffer;
+    // Route strictly to MediaStreamAudioDestinationNode (silent export, never disturbs speakers)
+    bufferSource.connect(streamDest);
+
+    canvasStream = canvas.captureStream(30);
+    combinedStream = new MediaStream([
+      ...canvasStream.getVideoTracks(),
+      ...streamDest.stream.getAudioTracks(),
+    ]);
+
+    try {
+      recorder = new MediaRecorder(combinedStream, {
+        mimeType: support.mimeType,
+        videoBitsPerSecond: 3_500_000,
+        audioBitsPerSecond: 192_000,
+      });
+    } catch {
+      recorder = new MediaRecorder(combinedStream, { mimeType: support.mimeType });
+    }
+
+    const activeCtx = tempAudioCtx;
+    const activeRecorder = recorder;
+    const activeSource = bufferSource;
+    const chunks: Blob[] = [];
+
+    return await new Promise<{ blob: Blob; ext: 'webm' | 'mp4' }>((resolve, reject) => {
+      let settled = false;
+
+      const finishError = (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', handleAbort);
+        cleanup();
+        reject(err);
+      };
+
+      const handleAbort = () => {
+        finishError(new DOMException('Export cancelled', 'AbortError'));
+      };
+
+      if (signal) {
+        if (signal.aborted) {
+          handleAbort();
+          return;
+        }
+        signal.addEventListener('abort', handleAbort, { once: true });
+      }
+
+      activeRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          chunks.push(ev.data);
+        }
+      };
+
+      activeRecorder.onerror = () => {
+        finishError(new Error('MediaRecorder encountered an encoding error'));
+      };
+
+      activeRecorder.onstop = () => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', handleAbort);
+        cleanup();
+        const blob = new Blob(chunks, { type: support.mimeType || 'video/webm' });
+        onProgress?.('recording', 100);
+        resolve({ blob, ext: support.ext });
+      };
+
+      onProgress?.('recording', 0);
+      activeRecorder.start(250);
+      const startAudioTime = activeCtx.currentTime;
+      const startWallMs = performance.now();
+      activeSource.start(startAudioTime);
+
+      const stopRecordingGracefully = () => {
+        if (settled) return;
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        if (activeRecorder.state !== 'inactive') {
+          try {
+            activeRecorder.stop();
+          } catch (err) {
+            finishError(err);
+          }
+        }
+      };
+
+      const drawTick = () => {
+        if (settled) return;
+        const wallElapsed = (performance.now() - startWallMs) / 1000;
+        const audioElapsed = Math.max(0, activeCtx.currentTime - startAudioTime);
+        const currentSec = audioElapsed > 0.01 ? audioElapsed : wallElapsed;
+
+        renderWaterfallFrame(ctx2d, {
+          width,
+          height,
+          currentSec: Math.min(totalSec, currentSec),
+          totalSec,
+          notes: visualNotes,
+          title,
+          metaLine,
+        });
+
+        const pct = Math.min(99, Math.round((currentSec / totalSec) * 100));
+        onProgress?.('recording', pct);
+
+        if (currentSec >= totalSec) {
+          stopRecordingGracefully();
+          return;
+        }
+        rafId = requestAnimationFrame(drawTick);
+      };
+
       rafId = requestAnimationFrame(drawTick);
-    };
 
-    rafId = requestAnimationFrame(drawTick);
-
-    // Safety timer in case background tab throttles requestAnimationFrame
-    fallbackTimer = window.setTimeout(() => {
-      stopRecordingGracefully();
-    }, Math.ceil(totalSec * 1000) + 1500);
-  });
+      // Safety timer in case background tab throttles requestAnimationFrame
+      fallbackTimer = window.setTimeout(() => {
+        stopRecordingGracefully();
+      }, Math.ceil(totalSec * 1000) + 1500);
+    });
+  } finally {
+    cleanup();
+  }
 }

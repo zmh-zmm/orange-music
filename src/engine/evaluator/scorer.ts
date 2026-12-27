@@ -188,6 +188,21 @@ export function evaluatePerformance(input: EvaluatePerformanceInput): Assessment
   const pitchAccuracy = clamp100(f1 * 100);
 
   // 按步进聚合命中事件，准备时序拟合点 (beatStart -> actualTimeMs)
+  const expectedById = new Map<string, ScoreNote>();
+  const uniqueStepSet = new Set<number>();
+  let maxStepIdx = 0;
+  let maxExpectedMeasure = 1;
+  for (const n of input.expectedNotes) {
+    expectedById.set(n.id, n);
+    uniqueStepSet.add(n.stepIndex);
+    if (n.stepIndex > maxStepIdx) {
+      maxStepIdx = n.stepIndex;
+    }
+    if (n.measureNumber > maxExpectedMeasure) {
+      maxExpectedMeasure = n.measureNumber;
+    }
+  }
+
   const stepTimeGroups = new Map<
     number,
     { beat: number; stepIndex: number; times: number[] }
@@ -195,7 +210,7 @@ export function evaluatePerformance(input: EvaluatePerformanceInput): Assessment
   let maxStepReached = -1;
 
   for (const [noteId, rec] of matchedByNoteId.entries()) {
-    const note = input.expectedNotes.find((n) => n.id === noteId) ?? rec.matchedNote;
+    const note = expectedById.get(noteId) ?? rec.matchedNote;
     if (!note) continue;
     if (note.stepIndex > maxStepReached) {
       maxStepReached = note.stepIndex;
@@ -321,9 +336,10 @@ export function evaluatePerformance(input: EvaluatePerformanceInput): Assessment
   }
 
   // 5. 完整性：覆盖率与未漏弹率综合分
-  const uniqueStepsTotal = new Set(input.expectedNotes.map((n) => n.stepIndex)).size;
-  const maxStepIdx =
-    uniqueStepsTotal > 0 ? Math.max(...input.expectedNotes.map((n) => n.stepIndex)) : 0;
+  const uniqueStepsTotal = uniqueStepSet.size;
+  if (uniqueStepsTotal === 0) {
+    maxStepIdx = 0;
+  }
   const coverageRatio =
     maxStepReached >= 0 && maxStepIdx >= 0
       ? Math.min(1, (maxStepReached + 1) / (maxStepIdx + 1))
@@ -390,6 +406,15 @@ export function evaluatePerformance(input: EvaluatePerformanceInput): Assessment
     )
   );
 
+  let totalBars = maxExpectedMeasure;
+  for (const m of mistakes) {
+    const bar = Math.round(m.measureNumber || 1);
+    if (bar > totalBars) {
+      totalBars = bar;
+    }
+  }
+  const weakZones = extractWeakMeasureZones(mistakes, totalBars, 3);
+
   return {
     id: `rpt-${createdAt}-${Math.random().toString(36).slice(2, 7)}`,
     scoreId: input.scoreId,
@@ -408,6 +433,7 @@ export function evaluatePerformance(input: EvaluatePerformanceInput): Assessment
     wrongCount,
     missedCount,
     mistakes: mistakes.slice(0, 60),
+    ...(weakZones.length > 0 ? { weakZones } : {}),
   };
 }
 

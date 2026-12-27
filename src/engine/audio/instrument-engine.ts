@@ -532,6 +532,12 @@ export class InstrumentAudioEngine {
     return this.toneProfile;
   }
 
+  setReverb(preset: ReverbPresetId, wet: number): void {
+    this.reverbPreset = preset;
+    this.reverbWet = Math.max(0, Math.min(0.8, wet));
+    this.reverb?.setReverb(preset, this.reverbWet);
+  }
+
   setReverbPreset(preset: ReverbPresetId): void {
     this.reverbPreset = preset;
     this.reverb?.setPreset(preset);

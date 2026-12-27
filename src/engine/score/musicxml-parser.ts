@@ -665,6 +665,10 @@ export function parseMusicXml(
     notes.push(scoreNote);
   }
 
+  if (maxMeasureCount <= 0 || steps.length === 0) {
+    throw new Error('MusicXML 文件中未检测到有效音符，已拒绝导入空谱。');
+  }
+
   // 构建 1..totalMeasures 小节索引表
   const stepBoundsByMeasure = new Map<number, { first: number; last: number }>();
   for (const step of steps) {

@@ -162,6 +162,9 @@ async function togglePreview(): Promise<void> {
     const parsed = await libraryStore.ensureScoreLoaded(props.score.id);
     if (reqId !== auditionReqSeq || !props.modelValue || !parsed) {
       isPreviewLoading.value = false;
+      if (reqId === auditionReqSeq && props.modelValue && !parsed) {
+        uiStore.showToast(msg.practice.scoreLoadFailedLabel, 'error');
+      }
       return;
     }
     isPreviewLoading.value = false;
@@ -176,6 +179,9 @@ async function togglePreview(): Promise<void> {
     if (reqId === auditionReqSeq) {
       isPreviewLoading.value = false;
       isPreviewPlaying.value = false;
+      if (props.modelValue) {
+        uiStore.showToast(msg.practice.scoreLoadFailedLabel, 'error');
+      }
     }
   }
 }

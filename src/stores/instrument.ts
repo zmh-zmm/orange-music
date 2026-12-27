@@ -138,8 +138,7 @@ export const useInstrumentStore = defineStore('instrument', () => {
   function applyRoutingAndReverbToEngine(): void {
     engineRuntime.instrument.setForceGrandPianoOnly(false);
     engineRuntime.instrument.setRouting(routing.value);
-    engineRuntime.instrument.setReverbPreset(reverbPreset.value);
-    engineRuntime.instrument.setReverbWet(reverbWet.value);
+    engineRuntime.instrument.setReverb(reverbPreset.value, reverbWet.value);
     engineRuntime.instrument.setToneProfile(toneProfile.value);
     persistActivePatch();
   }
@@ -292,8 +291,7 @@ export const useInstrumentStore = defineStore('instrument', () => {
 
     engineRuntime.instrument.setForceGrandPianoOnly(false);
     engineRuntime.instrument.setRouting(routing.value);
-    engineRuntime.instrument.setReverbPreset(reverbPreset.value);
-    engineRuntime.instrument.setReverbWet(reverbWet.value);
+    engineRuntime.instrument.setReverb(reverbPreset.value, reverbWet.value);
     engineRuntime.instrument.setToneProfile(toneProfile.value);
   }
 
@@ -499,12 +497,15 @@ export const useInstrumentStore = defineStore('instrument', () => {
   function setReverbWet(wet: number): void {
     activePresetId.value = null;
     const safeWet = Math.max(0, Math.min(0.8, wet));
-    if (reverbPreset.value === 'dry' && safeWet > 0) {
+    const wasDry = reverbPreset.value === 'dry';
+    if (wasDry && safeWet > 0) {
       reverbPreset.value = lastSpatialReverbPreset.value;
-      engineRuntime.instrument.setReverbPreset(reverbPreset.value);
+      reverbWet.value = safeWet;
+      engineRuntime.instrument.setReverb(reverbPreset.value, reverbWet.value);
+    } else {
+      reverbWet.value = safeWet;
+      engineRuntime.instrument.setReverbWet(reverbWet.value);
     }
-    reverbWet.value = safeWet;
-    engineRuntime.instrument.setReverbWet(reverbWet.value);
     persistActivePatch();
   }
 

@@ -645,6 +645,7 @@ export const zhCNMessages: LocaleMessages = {
     clearConfirmActionBtn: '确认永久清空',
     exportedToast: '已导出本地离线备份文件',
     importedToast: '备份导入并合并成功',
+    importBackupTooLargeWarn: '备份文件过大（上限 10 MB），请检查所选 JSON 文件',
     importErrorFallback: '导入失败，请检查备份文件格式',
     seededToast: '已重置并填充演示历史数据',
     clearedToast: '已清空练琴记录、录音、自导入乐谱、收藏与个人偏好（保留外观与语言）',

@@ -100,8 +100,18 @@ onBeforeUnmount(() => {
 
 const weakZones = computed<WeakMeasureZone[]>(() => {
   const r = props.report;
-  if (!r || r.mistakes.length === 0) return [];
-  const maxMistakeBar = Math.max(...r.mistakes.map((m) => m.measureNumber || 1), 1);
+  if (!r) return [];
+  if (r.weakZones && r.weakZones.length > 0) {
+    return r.weakZones;
+  }
+  if (r.mistakes.length === 0) return [];
+  let maxMistakeBar = 1;
+  for (const m of r.mistakes) {
+    const bar = m.measureNumber || 1;
+    if (bar > maxMistakeBar) {
+      maxMistakeBar = bar;
+    }
+  }
   const totalBars = Math.max(props.totalMeasures ?? 0, maxMistakeBar);
   return extractWeakMeasureZones(r.mistakes, totalBars, 3);
 });
