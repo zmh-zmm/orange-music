@@ -4,6 +4,7 @@ import { RouterView, useRoute } from 'vue-router';
 import AppShell from './components/layout/AppShell.vue';
 import DeviceConnectModal from './components/DeviceConnectModal.vue';
 import StaffRunnerLoader from './components/ui/StaffRunnerLoader.vue';
+import { useDialogA11y } from './composables/useDialogA11y';
 import { installGlobalAudioUnlock } from './engine/audio/mobile-audio-unlock';
 import { useMessages } from './i18n';
 import { useLibraryStore } from './stores/library';
@@ -29,6 +30,7 @@ let easterEggRafId: number | null = null;
 
 const bootProgress = ref<number>(18);
 const easterEggProgress = ref<number>(0);
+const splashOverlayRef = ref<HTMLElement | null>(null);
 
 const isEasterEggActive = computed(() => uiStore.runnerEasterEggVisible);
 const showSplashOverlay = computed(
@@ -36,6 +38,12 @@ const showSplashOverlay = computed(
 );
 const activeSplashProgress = computed(() =>
   isEasterEggActive.value ? easterEggProgress.value : bootProgress.value
+);
+
+useDialogA11y(
+  () => uiStore.runnerEasterEggVisible,
+  splashOverlayRef,
+  () => uiStore.dismissRunnerEasterEgg()
 );
 
 function prefersReducedMotion(): boolean {
@@ -98,13 +106,6 @@ function handleOverlayBackdropClick(): void {
   }
 }
 
-function handleGlobalKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape' && uiStore.runnerEasterEggVisible) {
-    e.preventDefault();
-    uiStore.dismissRunnerEasterEgg();
-  }
-}
-
 function handlePageHide(e: PageTransitionEvent): void {
   if (e.persisted) {
     // 进入 bfcache 往返缓存时仅止音挂起，保留已解码采样缓冲避免返回后真采样永久失效
@@ -160,7 +161,6 @@ onMounted(async () => {
   const minDisplayMs = isRepeatSessionLoad ? 0 : reduced ? 120 : 480;
 
   window.addEventListener('pagehide', handlePageHide);
-  window.addEventListener('keydown', handleGlobalKeydown);
 
   // 平滑推进首屏进度条 18% -> 72%，并设置 2500ms 硬兜底绝不卡死首屏
   bootMidProgressTimer = window.setTimeout(() => {
@@ -229,7 +229,6 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('pagehide', handlePageHide);
-  window.removeEventListener('keydown', handleGlobalKeydown);
   clearBootTimers();
   stopEasterEggProgress();
   uiStore.dismissRunnerEasterEgg();
@@ -261,9 +260,13 @@ onBeforeUnmount(() => {
   <Transition name="splash-fade">
     <div
       v-if="showSplashOverlay"
+      ref="splashOverlayRef"
       data-testid="staff-runner-splash"
       :data-mode="isEasterEggActive ? 'easter-egg' : 'boot'"
-      class="fixed inset-0 z-[100] editorial-grid-canvas flex flex-col items-center justify-center px-6 select-none"
+      :role="isEasterEggActive ? 'dialog' : 'status'"
+      :aria-modal="isEasterEggActive ? 'true' : undefined"
+      :tabindex="isEasterEggActive ? -1 : undefined"
+      class="fixed inset-0 z-[100] editorial-grid-canvas flex flex-col items-center justify-center px-6 select-none focus:outline-none"
       :aria-label="msg.common.runnerLoadingAria"
       @click="handleOverlayBackdropClick"
     >
@@ -275,7 +278,7 @@ onBeforeUnmount(() => {
       <p
         v-if="isEasterEggActive"
         data-testid="staff-runner-easter-egg-hint"
-        class="mt-6 text-[12px] font-medium tracking-wide text-[var(--text-muted)] opacity-75 text-center"
+        class="mt-6 text-[12px] font-medium tracking-wide text-[var(--text-body)] text-center"
       >
         {{ msg.common.runnerEasterEggHint }}
       </p>

@@ -349,6 +349,7 @@ onBeforeUnmount(() => {
     <!-- 筛选胶囊 -->
     <SegmentedControl
       size="sm"
+      :aria-label="msg.recordings.filterAria"
       :model-value="filterTab"
       :options="filterOptions"
       @update:model-value="filterTab = $event as 'all' | 'high' | 'freestyle' | 'sample'"

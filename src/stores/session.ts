@@ -5,7 +5,6 @@ import {
   clampTransposeSemitones,
   transposeParsedScore,
 } from '../engine/score/transpose';
-import { evaluatePerformance } from '../engine/evaluator/scorer';
 import type { ScoreSectionBookmark } from '../data/score-catalog';
 import type {
   AssessmentReport,
@@ -770,6 +769,7 @@ export const useSessionStore = defineStore('session', () => {
     const expectedNotes = follower.value.getAllExpectedNotes();
     const score = parsedScore.value;
 
+    const { evaluatePerformance } = await import('../engine/evaluator/scorer');
     const report: AssessmentReport = {
       ...evaluatePerformance({
         scoreId: score.id,

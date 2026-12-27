@@ -38,6 +38,7 @@ export const enUSMessages: LocaleMessages = {
     loadingLabel: 'Loading',
     runnerLoadingAria: 'Preparing studio and scores',
     runnerEasterEggHint: 'Tap runner to hop · Click outside or press ESC to return',
+    toggleSwitchAria: 'Toggle switch',
   },
   nav: {
     dashboard: 'Practice Archive',
@@ -64,6 +65,7 @@ export const enUSMessages: LocaleMessages = {
     devicePanelTitle: 'MIDI & Hardware Input',
     deviceStatusConnected: 'Piano Connected',
     deviceStatusReadyKeys: 'Keys Ready · Connect Piano',
+    primaryNavAria: 'Primary navigation',
   },
   modes: {
     practice: 'Practice',
@@ -188,7 +190,7 @@ export const enUSMessages: LocaleMessages = {
     importTooLargeWarn: 'File is too large (10 MB max per score file)',
     importFormatWarn: 'Please select a .musicxml, .xml, .mxl, .mid, or .midi file',
     importSuccessPrefix: 'Imported',
-    importFail: 'Failed to parse MusicXML file',
+    importFail: 'Failed to parse score file (MusicXML / MXL / MIDI)',
     deleteCustomAria: 'Delete imported score',
     localImportedTag: 'Imported',
     customComposer: 'Custom MusicXML',
@@ -572,6 +574,7 @@ export const enUSMessages: LocaleMessages = {
     exportCancelledToast: 'Export cancelled',
     exportFailToast: 'Export failed — please try again',
     exportDurationClampNote: 'Recordings longer than 10 minutes are trimmed to the first 10 minutes for audio/video export.',
+    filterAria: 'Filter recordings',
   },
   settings: {
     pageTitle: 'Profile & Settings',
@@ -620,6 +623,7 @@ export const enUSMessages: LocaleMessages = {
     pedalToggledOn: 'Pedal double-tap enabled',
     pedalToggledOff: 'Pedal double-tap disabled',
     pedalActionChanged: 'Updated pedal double-tap action',
+    pedalActionAria: 'Pedal double-tap action',
     lowKeyTitle: 'Lowest-Octave Key Shortcuts',
     lowKeyDesc: 'A0 Restart · A#0 Pause · B0 Toggle Mode (excluded from errors)',
     lowKeyToggledOn: 'Low-key shortcuts enabled',

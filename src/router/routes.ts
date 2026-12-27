@@ -28,14 +28,10 @@ export const PRIMARY_NAV_ROUTES: readonly PrimaryNavRouteSpec[] = [
 ] as const;
 
 export function resolveActiveNavIndex(path: string): number {
-  if (path.startsWith('/ear-training')) {
+  if (path.startsWith('/ear-training') || path.startsWith('/settings')) {
     return -1;
   }
-  if (
-    path.startsWith('/archive') ||
-    path.startsWith('/recordings') ||
-    path.startsWith('/settings')
-  ) {
+  if (path.startsWith('/archive') || path.startsWith('/recordings')) {
     return 3;
   }
   if (path.startsWith('/practice')) return 1;
@@ -61,5 +57,6 @@ export function buildAppRoutes(components: AppRouteComponents): RouteRecordRaw[]
       name: 'ear-training',
       component: components.earTraining ?? components.practice,
     },
+    { path: '/:pathMatch(.*)*', redirect: '/' },
   ];
 }

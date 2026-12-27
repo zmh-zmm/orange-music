@@ -371,6 +371,7 @@ onBeforeUnmount(() => {
             :key="item.root"
             type="button"
             data-testid="ear-key-root-btn"
+            :aria-pressed="keyRoot === item.root"
             class="min-h-[42px] min-w-[42px] lg:min-h-[38px] lg:min-w-[38px] px-2.5 rounded-xl text-xs lg:text-[13.5px] font-bold transition-colors press-feedback focus-ring"
             :style="
               keyRoot === item.root
@@ -387,6 +388,7 @@ onBeforeUnmount(() => {
           <div class="w-[144px] lg:w-[168px]">
             <SegmentedControl
               size="sm"
+              :aria-label="msg.ear.scaleLabel"
               :model-value="scaleMode"
               :options="scaleOptions"
               @update:model-value="setScaleMode($event)"
@@ -395,6 +397,7 @@ onBeforeUnmount(() => {
           <div class="w-[180px] lg:w-[210px]">
             <SegmentedControl
               size="sm"
+              :aria-label="msg.ear.notesCountLabel"
               :model-value="String(noteCount)"
               :options="noteCountOptions"
               @update:model-value="setNoteCount($event)"
@@ -531,7 +534,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           data-testid="ear-next-btn"
-          class="h-11 lg:h-12 px-4 rounded-2xl text-[13px] lg:text-[14.5px] font-semibold inline-flex items-center gap-1.5 press-feedback"
+          class="h-11 lg:h-12 px-4 rounded-2xl text-[13px] lg:text-[14.5px] font-semibold inline-flex items-center gap-1.5 press-feedback focus-ring"
           :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }"
           @click="createNextChallenge(false)"
         >
@@ -550,6 +553,7 @@ onBeforeUnmount(() => {
         <div class="w-[152px]">
           <SegmentedControl
             size="sm"
+            :aria-label="msg.ear.pianoRangeLabel"
             :model-value="keyboardRange"
             :options="rangeOptions"
             @update:model-value="setKeyboardRange($event as '37' | '88')"

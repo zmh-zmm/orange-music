@@ -79,7 +79,7 @@ function handleSheetTouchEnd(): void {
           aria-modal="true"
           :aria-label="title || msg.common.confirm"
           tabindex="-1"
-          class="relative w-full flex flex-col rounded-t-[24px] lg:rounded-[24px] shadow-2xl overflow-hidden border-t border-x lg:border bg-[#FFFFFF] dark:bg-[#191B22] focus:outline-none"
+          class="relative w-full flex flex-col rounded-t-[24px] lg:rounded-[24px] shadow-2xl overflow-hidden border-t border-x lg:border focus:outline-none"
           :class="
             uiStore.musicStandExpanded || uiStore.isCompactLandscape
               ? 'max-w-[min(620px,92%)] max-h-[88%]'

@@ -67,11 +67,7 @@ const navItems = computed(() =>
   }))
 );
 
-const activeTabIndex = computed(() =>
-  route.path.startsWith('/settings') || route.path.startsWith('/ear-training')
-    ? -1
-    : resolveActiveNavIndex(route.path)
-);
+const activeTabIndex = computed(() => resolveActiveNavIndex(route.path));
 
 const desktopActiveNavIndex = computed(() => activeTabIndex.value);
 
@@ -315,12 +311,13 @@ watch(
           </button>
 
           <!-- 中间极简 4 入口文字轻切换（与手机底栏共用 PRIMARY_NAV_ROUTES 唯一路由源） -->
-          <nav class="flex items-center gap-0.5 lg:gap-1" aria-label="Primary">
+          <nav class="flex items-center gap-0.5 lg:gap-1" :aria-label="msg.nav.primaryNavAria">
             <template v-for="(item, idx) in navItems" :key="`top-${item.path}`">
               <span v-if="idx > 0" class="text-[var(--text-muted)] opacity-35 px-1 lg:px-1.5 select-none">·</span>
               <button
                 type="button"
                 :data-nav-target="item.id === 'library' ? '/?tab=repertoire' : item.path"
+                :aria-current="desktopActiveNavIndex === idx ? 'page' : undefined"
                 class="relative px-2.5 lg:px-3.5 py-1.5 rounded-xl font-sans text-[0.95rem] whitespace-nowrap transition-colors press-feedback focus-ring"
                 :class="desktopActiveNavIndex === idx ? 'font-semibold' : 'font-medium'"
                 :style="
@@ -485,6 +482,7 @@ watch(
         <nav
           v-if="!isStandExpanded && !uiStore.isWebStudioLayout"
           data-testid="mobile-bottom-tabbar"
+          :aria-label="msg.nav.primaryNavAria"
           class="shrink-0 z-30 border-t backdrop-blur-md select-none"
           :style="{
             backgroundColor: 'var(--bg-tabbar)',
@@ -518,6 +516,7 @@ watch(
               v-for="(item, idx) in navItems"
               :key="item.path"
               type="button"
+              :aria-current="activeTabIndex === idx ? 'page' : undefined"
               class="relative z-10 min-h-[46px] flex flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-semibold transition-colors press-feedback focus-ring"
               :style="{
                 color:

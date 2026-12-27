@@ -1,6 +1,6 @@
 import type { ParsedScore } from '../types';
 import { parseMidiArrayBuffer } from './midi-parser';
-import { MAX_IMPORT_FILE_BYTES } from './musicxml-parser';
+import { MAX_IMPORT_FILE_BYTES } from '../../config/import-limits';
 import type { MidiWorkerResponse } from './midi-parser.worker';
 
 export interface ParseMidiFileOptions {

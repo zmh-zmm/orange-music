@@ -38,6 +38,7 @@ export const zhCNMessages: LocaleMessages = {
     loadingLabel: '正在加载',
     runnerLoadingAria: '正在准备琴房与乐谱',
     runnerEasterEggHint: '点击火柴人跳一下 · 轻触空白或按 ESC 返回',
+    toggleSwitchAria: '切换开关',
   },
   nav: {
     dashboard: '练琴档案',
@@ -64,6 +65,7 @@ export const zhCNMessages: LocaleMessages = {
     devicePanelTitle: '外设与输入连接',
     deviceStatusConnected: '已接入钢琴',
     deviceStatusReadyKeys: '电脑键盘待命 · 点此连真琴',
+    primaryNavAria: '主导航',
   },
   modes: {
     practice: '练习模式',
@@ -572,6 +574,7 @@ export const zhCNMessages: LocaleMessages = {
     exportCancelledToast: '已取消导出',
     exportFailToast: '导出未完成，请重试',
     exportDurationClampNote: '超过 10 分钟的超长录音将截取前 10 分钟进行音频或视频导出',
+    filterAria: '按类型筛选录音',
   },
   settings: {
     pageTitle: '设置与偏好',
@@ -620,6 +623,7 @@ export const zhCNMessages: LocaleMessages = {
     pedalToggledOn: '已开启踏板双击快捷键',
     pedalToggledOff: '已关闭踏板双击快捷键',
     pedalActionChanged: '已切换踏板双击动作',
+    pedalActionAria: '踏板双击功能',
     lowKeyTitle: '最低音区琴键快捷键',
     lowKeyDesc: 'A0 重来 · A#0 暂停 · B0 切换模式（不计入错音）',
     lowKeyToggledOn: '已开启最低音区快捷键',

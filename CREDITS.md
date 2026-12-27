@@ -1,13 +1,13 @@
 # Credits & Third-Party Notices / 致谢与第三方声明
 
 > Copyright (c) 2026 Orange Music Contributors  
-> Version: `v1.1.1` · Licensed under **GNU Affero General Public License v3.0 (AGPL-3.0)**
+> Version: `v1.1.2` · Licensed under **GNU Affero General Public License v3.0 (AGPL-3.0)**
 
 Orange Music stands on the shoulders of generous open-source communities and public-domain cultural archives.
 
 ## Audio Samples & Built-In DSP Engines / 本地真采样音源与内置声学合成
 
-- **Salamander Grand Piano V3 — 3 Velocity Layers & Pedal Samples** — Recorded and created by **Alexander Holm**, licensed under **Creative Commons Attribution 3.0 Unported (CC-BY 3.0)** ([License](https://creativecommons.org/licenses/by/3.0/)). Bundled locally as curated 29-point minor-third MP3 multi-samples across three velocity layers (`soft` / `medium` / `loud`) plus damper pedal recordings (`pedals/{down,up}.mp3`) under `/samples/grand_piano/` (converted via [@audio-samples/piano-mp3-velocity4](https://www.npmjs.com/package/@audio-samples/piano-mp3-velocity4), `velocity9`, `velocity14`, and `@audio-samples/piano-mp3-pedals`).
+- **Salamander Grand Piano V3 — 3 Velocity Layers & Pedal Samples** — Recorded and created by **Alexander Holm**, licensed under **Creative Commons Attribution 3.0 Unported (CC-BY 3.0)** ([License](https://creativecommons.org/licenses/by/3.0/)). Bundled locally as curated 29-point minor-third MP3 multi-samples across three velocity layers (`soft` / `medium` / `loud`) plus damper pedal down-press recordings (`pedals/down.mp3`) under `/samples/grand_piano/` (converted via [@audio-samples/piano-mp3-velocity4](https://www.npmjs.com/package/@audio-samples/piano-mp3-velocity4), `velocity9`, `velocity14`, and `@audio-samples/piano-mp3-pedals`).
 - **FluidR3_GM SoundFont** — Created by **Frank Wen**, licensed under the **MIT License**. Curated MP3 multi-samples for Electric Piano (`electric_piano`), Warm Strings (`strings`), Tonewheel Organ (`organ`), and Mallet Celesta (`celesta`) are bundled locally under `/samples/{electric_piano,strings,organ,celesta}/` (sourced via [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts)).
 - **Algorithmic Stereo Hall Reverb (`src/engine/audio/reverb.ts`)** — 100% original TypeScript dual-band algorithmic impulse-response generator (`studio`, `hall`, `concert`, `golden`) with wooden early reflections and frequency-dependent air absorption. Ships zero external third-party impulse-response audio files.
 - **Web Audio Synthesized Drum Kit (`src/engine/audio/synth.ts`)** — 100% original real-time Web Audio percussion synthesizer covering 12 drum/cymbal slots (`kick`, `snare`, `hihat`, `toms`, `ride`) using pitch-swept oscillators and filtered white-noise transients. Ships zero external drum MP3 files.

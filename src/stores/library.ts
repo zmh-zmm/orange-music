@@ -15,9 +15,8 @@ import {
   parseMusicXml,
   readMusicXmlFromFile,
 } from '../engine/score/musicxml-parser';
-import { parseMidiFileAsync } from '../engine/score/midi-import';
 import { generateProceduralCoverMeta } from '../engine/score/cover-generator';
-import { calculateConsecutiveDays } from '../engine/evaluator/scorer';
+import { calculateConsecutiveDays } from '../utils/date';
 import type {
   AssessmentReport,
   FiveDimensionScores,
@@ -29,13 +28,14 @@ import type {
 import {
   DEFAULT_USER_SETTINGS,
   practiceRepository,
+  resolveDisplayUserName,
   type CurriculumProgressRecord,
   type OrangeMusicExportBundle,
   type StoredCustomScore,
 } from '../storage/repository';
 import { useUiStore } from './ui';
 import { useInstrumentStore } from './instrument';
-import { useMessages } from '../i18n';
+import { useLocale, useMessages } from '../i18n';
 
 export interface UnifiedScoreItem {
   id: string;
@@ -107,6 +107,7 @@ function writeStoredFavoriteScoreIds(ids: string[]): void {
 export const useLibraryStore = defineStore('library', () => {
   const initialized = ref(false);
   const loading = ref(false);
+  const { locale } = useLocale();
 
   const reports = shallowRef<AssessmentReport[]>([]);
   const recordings = shallowRef<RecordingSession[]>([]);
@@ -286,6 +287,10 @@ export const useLibraryStore = defineStore('library', () => {
 
   const consecutiveDays = computed(() =>
     calculateConsecutiveDays(realReports.value.map((r) => r.dateKey))
+  );
+
+  const displayUserName = computed(() =>
+    resolveDisplayUserName(settings.value.userName, locale.value)
   );
 
   const activityByDay = computed<PracticeActivityDay[]>(() => {
@@ -530,6 +535,7 @@ export const useLibraryStore = defineStore('library', () => {
 
     if (isMidi) {
       const baseName = file.name.replace(/\.(mid|midi)$/i, '');
+      const { parseMidiFileAsync } = await import('../engine/score/midi-import');
       const rawParsed = await parseMidiFileAsync(file, {
         scoreId: id,
         titleOverride: baseName,
@@ -766,6 +772,7 @@ export const useLibraryStore = defineStore('library', () => {
     customScores,
     curriculumProgress,
     settings,
+    displayUserName,
     selectedScoreId,
     favoriteScoreIds,
     allScores,

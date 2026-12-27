@@ -55,6 +55,7 @@ function handleToggleMock(enabled: boolean): void {
 
         <ToggleSwitch
           :model-value="deviceStore.mockBleConnected"
+          :aria-label="msg.devices.mockTitle"
           @update:model-value="handleToggleMock"
         />
       </div>
@@ -220,6 +221,7 @@ function handleToggleMock(enabled: boolean): void {
 
         <ToggleSwitch
           :model-value="deviceStore.keyboardEnabled"
+          :aria-label="msg.devices.keyboardTitle"
           @update:model-value="deviceStore.setKeyboardEnabled($event)"
         />
       </div>

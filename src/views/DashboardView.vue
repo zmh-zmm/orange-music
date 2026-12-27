@@ -16,7 +16,7 @@ import { useLibraryStore } from '../stores/library';
 import { useThemeStore } from '../stores/theme';
 import { useUiStore } from '../stores/ui';
 import { useLocale, useMessages } from '../i18n';
-import { formatDateKey } from '../engine/evaluator/scorer';
+import { formatDateKey } from '../utils/date';
 
 ensureEchartsRegistered();
 
@@ -320,7 +320,7 @@ function formatTime(epoch: number): string {
             {{ greetingText }} · {{ msg.dashboard.dailyGoalLabel }} {{ libraryStore.settings.dailyGoalMinutes }} {{ msg.common.minUnit }}
           </div>
           <div class="text-[18px] lg:text-[22px] font-bold tracking-tight truncate mt-0.5 text-[var(--text-main)]">
-            {{ libraryStore.settings.userName }}
+            {{ libraryStore.displayUserName }}
           </div>
         </div>
 

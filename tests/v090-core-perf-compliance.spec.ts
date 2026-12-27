@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+﻿// @vitest-environment jsdom
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -593,16 +593,16 @@ describe('v0.9.0 Batch 1: Core Engine, Performance, Offline & Compliance', () =>
     expect(viteSrc).toContain('orange-music-latin-fonts-v1');
     expect(viteSrc).toContain('orange-music-cjk-fonts-v1');
 
-    // 2. 合规文件与版本同步 (1.1.1 / v1.1.1)
+    // 2. 合规文件与版本同步 (1.1.2 / v1.1.2)
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
       private?: boolean;
       license?: string;
     };
     expect(pkg.private).toBeUndefined();
-    expect(pkg.version).toBe('1.1.1');
+    expect(pkg.version).toBe('1.1.2');
     expect(pkg.license).toBe('AGPL-3.0-or-later');
-    expect(APP_CONFIG.version).toBe('v1.1.1');
+    expect(APP_CONFIG.version).toBe('v1.1.2');
 
     expect(existsSync(resolve(ROOT, 'public/LICENSE.txt'))).toBe(true);
     expect(existsSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'))).toBe(true);

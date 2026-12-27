@@ -1,5 +1,30 @@
 import { nextTick, onBeforeUnmount, watch, type Ref } from 'vue';
 
+export interface DialogA11yOptions {
+  initialFocusRef?: Ref<HTMLElement | null>;
+}
+
+const dialogStack: symbol[] = [];
+
+function pushDialogStack(token: symbol): void {
+  const existingIdx = dialogStack.indexOf(token);
+  if (existingIdx !== -1) {
+    dialogStack.splice(existingIdx, 1);
+  }
+  dialogStack.push(token);
+}
+
+function removeDialogStack(token: symbol): void {
+  const existingIdx = dialogStack.indexOf(token);
+  if (existingIdx !== -1) {
+    dialogStack.splice(existingIdx, 1);
+  }
+}
+
+function isTopOfDialogStack(token: symbol): boolean {
+  return dialogStack.length > 0 && dialogStack[dialogStack.length - 1] === token;
+}
+
 const FOCUSABLE_SELECTOR = [
   'a[href]',
   'button:not([disabled])',
@@ -26,25 +51,27 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 }
 
 /**
- * 统一弹窗无障碍焦点管理与键盘护栏：
- * - 打开时记住触发元素并将焦点移入弹窗
- * - Escape 自动关闭
- * - Tab / Shift+Tab 焦点严格循环锁定在弹窗内（Focus Trap）
- * - 关闭/卸载时安全还原焦点至触发元素
+ * 统一弹窗无障碍焦点管理与键盘护栏（支持多层弹窗 LIFO 栈控）：
+ * - 打开时压入全局栈顶、记住触发元素并优先聚焦 initialFocusRef（否则容器自身）
+ * - 仅栈顶弹窗响应 Escape 自动关闭与 Tab / Shift+Tab Focus Trap，防止多弹窗抢焦点或一次全关
+ * - 关闭/卸载时安全退栈并还原焦点至触发元素
  */
 export function useDialogA11y(
   isOpen: () => boolean,
   dialogRef: Ref<HTMLElement | null>,
-  onClose: () => void
+  onClose: () => void,
+  options?: DialogA11yOptions
 ): void {
+  const dialogToken = Symbol('dialog-a11y');
   let previouslyFocusedEl: HTMLElement | null = null;
   let listenerBound = false;
 
   function handleKeyDown(e: KeyboardEvent): void {
-    if (!isOpen()) return;
+    if (!isOpen() || !isTopOfDialogStack(dialogToken)) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation?.();
       onClose();
       return;
     }
@@ -102,13 +129,16 @@ export function useDialogA11y(
       if (open) {
         previouslyFocusedEl =
           document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        pushDialogStack(dialogToken);
         bindListener();
         await nextTick();
-        const container = dialogRef.value;
-        if (container) {
-          container.focus({ preventScroll: true });
+        if (!isOpen() || !isTopOfDialogStack(dialogToken)) return;
+        const target = options?.initialFocusRef?.value ?? dialogRef.value;
+        if (target) {
+          target.focus({ preventScroll: true });
         }
       } else {
+        removeDialogStack(dialogToken);
         unbindListener();
         restoreFocus();
       }
@@ -117,6 +147,7 @@ export function useDialogA11y(
   );
 
   onBeforeUnmount(() => {
+    removeDialogStack(dialogToken);
     unbindListener();
     restoreFocus();
   });

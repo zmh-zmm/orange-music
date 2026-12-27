@@ -49,14 +49,20 @@ function selectPreference(pref: ThemePreference): void {
   uiStore.showToast(`${msg.settings.themeToastPrefix}${label}`, 'info', 1800);
 }
 
+function selectAtIndex(index: number): void {
+  const count = options.value.length;
+  const clamped = Math.max(0, Math.min(count - 1, index));
+  const nextOpt = options.value[clamped];
+  if (nextOpt) {
+    selectPreference(nextOpt.value);
+    buttonRefs.value[clamped]?.focus();
+  }
+}
+
 function handleArrowKey(currentIdx: number, delta: number): void {
   const count = options.value.length;
   const nextIdx = (currentIdx + delta + count) % count;
-  const nextOpt = options.value[nextIdx];
-  if (nextOpt) {
-    selectPreference(nextOpt.value);
-    buttonRefs.value[nextIdx]?.focus();
-  }
+  selectAtIndex(nextIdx);
 }
 </script>
 
@@ -120,7 +126,7 @@ function handleArrowKey(currentIdx: number, delta: number): void {
           :aria-label="opt.label"
           :title="opt.label"
           :tabindex="themeStore.preference === opt.value ? 0 : -1"
-          class="relative z-10 flex items-center justify-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] press-feedback"
+          class="relative z-10 flex items-center justify-center rounded-full transition-colors focus-ring press-feedback"
           :style="{
             color:
               themeStore.preference === opt.value
@@ -130,6 +136,10 @@ function handleArrowKey(currentIdx: number, delta: number): void {
           @click="selectPreference(opt.value)"
           @keydown.left.prevent="handleArrowKey(idx, -1)"
           @keydown.right.prevent="handleArrowKey(idx, 1)"
+          @keydown.up.prevent="handleArrowKey(idx, -1)"
+          @keydown.down.prevent="handleArrowKey(idx, 1)"
+          @keydown.home.prevent="selectAtIndex(0)"
+          @keydown.end.prevent="selectAtIndex(options.length - 1)"
         >
           <component :is="opt.icon" class="w-4 h-4" />
         </button>

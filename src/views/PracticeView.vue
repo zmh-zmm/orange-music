@@ -271,7 +271,7 @@ const scorePickerItems = computed(() => {
   const fromCurr = libraryStore.curriculumLevels.map((c) => ({
     id: c.id,
     label: locale.value === 'en-US' ? c.titleEn || c.title : c.title,
-    sub: `${c.focusSkill} · ${c.targetBpm} BPM`,
+    sub: `${locale.value === 'en-US' ? c.focusSkillEn : c.focusSkill} · ${c.targetBpm} BPM`,
     tag: `Lv.${c.levelNumber}`,
     curriculumId: c.id,
   }));
@@ -1658,6 +1658,7 @@ onBeforeUnmount(() => {
             </div>
             <ToggleSwitch
               :model-value="deviceStore.mockBleConnected"
+              :aria-label="msg.practice.mockDeviceCardTitle"
               @update:model-value="deviceStore.toggleMockBle($event)"
             />
           </div>
@@ -1754,6 +1755,7 @@ onBeforeUnmount(() => {
               </div>
               <ToggleSwitch
                 :model-value="sessionStore.practiceAudioEnabled"
+                :aria-label="msg.practice.demoSoundTitle"
                 @update:model-value="sessionStore.setPracticeAudioEnabled($event)"
               />
             </div>
@@ -1778,6 +1780,7 @@ onBeforeUnmount(() => {
               <span class="text-[13px] lg:text-[15px] font-semibold text-[var(--text-main)]">{{ msg.practice.metronomeTitle }}</span>
               <ToggleSwitch
                 :model-value="sessionStore.metronomeEnabled"
+                :aria-label="msg.practice.metronomeTitle"
                 @update:model-value="sessionStore.setMetronomeEnabled($event)"
               />
             </div>
@@ -1899,6 +1902,7 @@ onBeforeUnmount(() => {
               <span class="text-[13px] lg:text-[15px] font-semibold text-[var(--text-main)]">{{ msg.practice.abLoopTitle }}</span>
               <ToggleSwitch
                 :model-value="sessionStore.loopEnabled"
+                :aria-label="msg.practice.abLoopTitle"
                 @update:model-value="
                   sessionStore.setLoopRange(
                     $event,

@@ -150,6 +150,7 @@ export default defineConfig({
           '**/*.{js,css,html,ico,png,svg,mxl,webp}',
           ...CRITICAL_PRELOAD_FONT_PREFIXES.map((prefix) => `${prefix}*.woff2`),
         ],
+        globIgnores: ['**/assets/osmd-*.js', '**/assets/echarts-*.js'],
         navigateFallbackDenylist: [
           /^\/(samples|scores|covers|hero|assets)\//,
           /\.(?:txt|md|webmanifest|xml|mxl|mp3|webp|woff2?)$/i,
@@ -157,6 +158,22 @@ export default defineConfig({
         ignoreURLParametersMatching: [/^v$/, /^utm_/, /^fbclid$/],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/assets/') && url.pathname.endsWith('.js'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'orange-music-app-chunks-v1',
+              expiration: {
+                maxEntries: 64,
+                maxAgeSeconds: 60 * 60 * 24 * 90,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+              plugins: [NO_HTML_CACHE_PLUGIN],
+            },
+          },
           {
             urlPattern: ({ url }) =>
               url.pathname.endsWith('.woff2') &&

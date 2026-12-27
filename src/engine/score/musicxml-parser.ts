@@ -1,4 +1,5 @@
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
+import { MAX_IMPORT_FILE_BYTES } from '../../config/import-limits';
 import type {
   ParsedScore,
   ScoreMeasureMeta,
@@ -7,6 +8,8 @@ import type {
   ScoreStep,
 } from '../types';
 import type { MxlWorkerResponse } from './mxl-extract.worker';
+
+export { MAX_IMPORT_FILE_BYTES };
 
 const STEP_TO_SEMITONE: Record<string, number> = {
   C: 0,
@@ -48,7 +51,6 @@ export function pitchStepToMidi(step: string, alter: number, octave: number): nu
   return (octave + 1) * 12 + semitone + alter;
 }
 
-export const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_MXL_ENTRIES = 100;
 export const MAX_MXL_XML_BYTES = 20 * 1024 * 1024;
 
@@ -160,7 +162,8 @@ export async function extractMusicXmlFromMxlBuffer(buffer: ArrayBuffer): Promise
   if (buffer.byteLength > MAX_IMPORT_FILE_BYTES) {
     throw new Error('压缩乐谱文件 (.mxl) 超出 10 MB 上限。');
   }
-  const zip = await JSZip.loadAsync(buffer);
+  const { default: JSZipRuntime } = await import('jszip');
+  const zip = await JSZipRuntime.loadAsync(buffer);
   const allEntries = Object.entries(zip.files);
   if (allEntries.length > MAX_MXL_ENTRIES) {
     throw new Error('压缩乐谱 (.mxl) 条目数量异常，已中止解压。');

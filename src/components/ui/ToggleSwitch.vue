@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import { useMessages } from '../../i18n';
+
 interface Props {
   modelValue: boolean;
   disabled?: boolean;
@@ -7,12 +10,14 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   disabled: false,
-  ariaLabel: '切换开关',
 });
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void;
 }>();
+
+const msg = useMessages();
+const resolvedAriaLabel = computed(() => props.ariaLabel || msg.common.toggleSwitchAria);
 
 function toggle(): void {
   if (props.disabled) return;
@@ -25,9 +30,9 @@ function toggle(): void {
     type="button"
     role="switch"
     :aria-checked="modelValue"
-    :aria-label="ariaLabel"
+    :aria-label="resolvedAriaLabel"
     :disabled="disabled"
-    class="relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full p-[3px] transition-colors duration-200 press-feedback disabled:opacity-45 before:content-[''] before:absolute before:-inset-y-2 before:-inset-x-1"
+    class="relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full p-[3px] transition-colors duration-200 press-feedback disabled:opacity-45 before:content-[''] before:absolute before:-inset-y-2 before:-inset-x-1 focus-ring"
     :style="{
       backgroundColor: modelValue ? 'var(--brand-primary)' : 'var(--bg-elevated)',
       border: modelValue ? '1px solid transparent' : '1px solid var(--border-strong)',

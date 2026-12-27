@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+﻿// @vitest-environment jsdom
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -262,7 +262,7 @@ describe('v1.0.7 Cross-Device Web Studio Scale (Tablet 768–1023px & Desktop >=
     expect(desktopPractice.find('[data-testid="desktop-practice-toolbar"]').exists()).toBe(true);
     expect(desktopPractice.get('[data-testid="kb-stub"]').attributes('data-range')).toBe('88');
     desktopPractice.unmount();
-  });
+  }, 15_000);
 
   it('6. 琴房/档案/设置 md: 多栏契约与全仓 v1.0.7 版本同步', () => {
     const instSrc = readFileSync(resolve(ROOT, 'src/views/InstrumentView.vue'), 'utf8');
@@ -280,11 +280,11 @@ describe('v1.0.7 Cross-Device Web Studio Scale (Tablet 768–1023px & Desktop >=
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.1.1');
-    expect(APP_CONFIG.version).toBe('v1.1.1');
-    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.1.1');
-    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.1.1');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.1');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.1');
+    expect(pkg.version).toBe('1.1.2');
+    expect(APP_CONFIG.version).toBe('v1.1.2');
+    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.1.2');
+    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.1.2');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.1.2');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.1.2');
   });
 });

@@ -134,7 +134,7 @@ describe('v0.5 多端响应式工作室布局与曲馆 5 首横拉轨道单测',
     expect(resolveActiveNavIndex('/instrument')).toBe(2);
     expect(resolveActiveNavIndex('/archive')).toBe(3);
     expect(resolveActiveNavIndex('/recordings')).toBe(3);
-    expect(resolveActiveNavIndex('/settings')).toBe(3);
+    expect(resolveActiveNavIndex('/settings')).toBe(-1);
 
     const dummy = { template: '<div />' };
     const routes = buildAppRoutes({

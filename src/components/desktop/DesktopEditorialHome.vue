@@ -48,7 +48,7 @@ import {
   resolveEditorialTabWatermark,
   type EditorialTabId,
 } from '../../data/editorial-home';
-import { formatDateKey } from '../../engine/evaluator/scorer';
+import { formatDateKey } from '../../utils/date';
 import { levelToRoman } from '../../engine/score/cover-generator';
 import { useLocale, useMessages } from '../../i18n';
 import { engineRuntime, useDeviceStore } from '../../stores/device';
@@ -267,8 +267,36 @@ function scrollToTabs(): void {
   tabsSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function switchTabAndScrollTop(tabId: EditorialTabId): void {
+function selectEditorialTab(tabId: EditorialTabId): void {
   activeEditorialTab.value = tabId;
+  if (route.query.tab !== tabId) {
+    void router.replace({ query: { ...route.query, tab: tabId } });
+  }
+}
+
+function handleEditorialTabKeydown(e: KeyboardEvent, currentTabId: EditorialTabId): void {
+  const currentIdx = EDITORIAL_HOME_TABS.findIndex((t) => t.id === currentTabId);
+  if (currentIdx === -1) return;
+  let nextIdx = -1;
+  if (e.key === 'ArrowRight') {
+    nextIdx = (currentIdx + 1) % EDITORIAL_HOME_TABS.length;
+  } else if (e.key === 'ArrowLeft') {
+    nextIdx = (currentIdx - 1 + EDITORIAL_HOME_TABS.length) % EDITORIAL_HOME_TABS.length;
+  } else if (e.key === 'Home') {
+    nextIdx = 0;
+  } else if (e.key === 'End') {
+    nextIdx = EDITORIAL_HOME_TABS.length - 1;
+  }
+  if (nextIdx === -1) return;
+  e.preventDefault();
+  const nextTab = EDITORIAL_HOME_TABS[nextIdx];
+  if (!nextTab) return;
+  selectEditorialTab(nextTab.id);
+  tabButtonRefs.get(nextTab.id)?.focus();
+}
+
+function switchTabAndScrollTop(tabId: EditorialTabId): void {
+  selectEditorialTab(tabId);
   scrollToTabs();
 }
 
@@ -294,6 +322,27 @@ function releaseMiniKey(midi: number): void {
   const next = new Set(activeMiniKeys.value);
   next.delete(midi);
   activeMiniKeys.value = next;
+}
+
+function releaseAllMiniKeys(): void {
+  if (activeMiniKeys.value.size === 0) return;
+  for (const midi of Array.from(activeMiniKeys.value)) {
+    engineRuntime.instrument.noteOff(midi);
+  }
+  activeMiniKeys.value = new Set();
+}
+
+function handleMiniKeyDown(e: KeyboardEvent, midi: number): void {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  if (e.repeat) return;
+  pressMiniKey(midi);
+}
+
+function handleMiniKeyUp(e: KeyboardEvent, midi: number): void {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  releaseMiniKey(midi);
 }
 
 function selectFeaturedToneProfile(profile: PianoToneProfile): void {
@@ -608,6 +657,7 @@ onMounted(async () => {
   }
   window.addEventListener('scroll', syncReadingProgress, { passive: true });
   window.addEventListener('resize', syncReadingProgress, { passive: true });
+  window.addEventListener('blur', releaseAllMiniKeys);
   if (typeof ResizeObserver !== 'undefined' && tabListRef.value) {
     tabResizeObserver = new ResizeObserver(() => updateTabIndicator());
     tabResizeObserver.observe(tabListRef.value);
@@ -621,9 +671,11 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  releaseAllMiniKeys();
   scrollHost?.removeEventListener('scroll', syncReadingProgress);
   window.removeEventListener('scroll', syncReadingProgress);
   window.removeEventListener('resize', syncReadingProgress);
+  window.removeEventListener('blur', releaseAllMiniKeys);
   tabResizeObserver?.disconnect();
   tabResizeObserver = null;
   rollObserver?.disconnect();
@@ -903,17 +955,21 @@ onBeforeUnmount(() => {
             <button
               v-for="tab in EDITORIAL_HOME_TABS"
               :key="tab.id"
+              :id="`editorial-tab-${tab.id}`"
               :ref="(el) => setTabButtonRef(tab.id, el)"
               type="button"
               role="tab"
               :aria-selected="activeEditorialTab === tab.id"
+              :aria-controls="`editorial-tabpanel-${tab.id}`"
+              :tabindex="activeEditorialTab === tab.id ? 0 : -1"
               class="editorial-tab-btn relative pb-2 px-1.5 rounded-xl font-display text-[1.65rem] lg:text-[2rem] xl:text-[2.25rem] font-bold leading-[1.18] tracking-[-0.015em] focus-ring"
               :class="
                 activeEditorialTab === tab.id
                   ? 'text-[var(--text-main)] opacity-100'
                   : 'text-[var(--text-main)] opacity-65 hover:opacity-90'
               "
-              @click="activeEditorialTab = tab.id"
+              @click="selectEditorialTab(tab.id)"
+              @keydown="handleEditorialTabKeydown($event, tab.id)"
             >
               <span>{{ locale === 'en-US' ? tab.labelEn : tab.labelZh }}</span>
             </button>
@@ -948,8 +1004,15 @@ onBeforeUnmount(() => {
 
         <!-- ==================== 5 大 Tab 内容区（方向感知轻滑淡入，快切可打断） ==================== -->
         <Transition :name="tabTransitionName" mode="out-in" @after-enter="handleTabAfterEnter">
-          <!-- TAB 01 · 精选（5 张 Oil 左右交替精装展示大卡片 01–05） -->
-          <div v-if="activeEditorialTab === 'featured'" key="featured" class="mt-8 space-y-6">
+          <!-- TAB 01 · 精选（5 张左右交替精装展示大卡片 01–05） -->
+          <div
+            v-if="activeEditorialTab === 'featured'"
+            id="editorial-tabpanel-featured"
+            key="featured"
+            role="tabpanel"
+            aria-labelledby="editorial-tab-featured"
+            class="mt-8 space-y-6"
+          >
           <!-- 卡 01：左画框（可真弹 12 键迷你钢琴 + 3 档音色性格）/ 右文案 -->
           <article
             class="roll-band relative w-full rounded-[24px] p-5 md:p-6 lg:p-7 xl:p-8 border overflow-hidden"
@@ -996,6 +1059,7 @@ onBeforeUnmount(() => {
                       :key="`wk12-${wk.midi}`"
                       type="button"
                       :data-testid="`editorial-mini-key-${wk.midi}`"
+                      :aria-label="wk.label"
                       class="relative rounded-b-[10px] rounded-t-[4px] border border-black/15 flex items-end justify-center pb-2 text-[13px] font-sans tabular-nums font-medium transition-transform focus-ring"
                       :style="
                         activeMiniKeys.has(wk.midi)
@@ -1014,6 +1078,9 @@ onBeforeUnmount(() => {
                       @pointerup="releaseMiniKey(wk.midi)"
                       @pointerleave="releaseMiniKey(wk.midi)"
                       @pointercancel="releaseMiniKey(wk.midi)"
+                      @keydown="handleMiniKeyDown($event, wk.midi)"
+                      @keyup="handleMiniKeyUp($event, wk.midi)"
+                      @blur="releaseMiniKey(wk.midi)"
                     >
                       {{ wk.label }}
                     </button>
@@ -1038,6 +1105,9 @@ onBeforeUnmount(() => {
                     @pointerup="releaseMiniKey(bk.midi)"
                     @pointerleave="releaseMiniKey(bk.midi)"
                     @pointercancel="releaseMiniKey(bk.midi)"
+                    @keydown="handleMiniKeyDown($event, bk.midi)"
+                    @keyup="handleMiniKeyUp($event, bk.midi)"
+                    @blur="releaseMiniKey(bk.midi)"
                   />
                 </div>
               </div>
@@ -1433,7 +1503,14 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- ==================== TAB 02 · 曲馆（居中 1120px 三列大画幅名画唱片网格） ==================== -->
-        <div v-else-if="activeEditorialTab === 'repertoire'" key="repertoire" class="mt-7 space-y-6">
+        <div
+          v-else-if="activeEditorialTab === 'repertoire'"
+          id="editorial-tabpanel-repertoire"
+          key="repertoire"
+          role="tabpanel"
+          aria-labelledby="editorial-tab-repertoire"
+          class="mt-7 space-y-6"
+        >
           <!-- 筛选行 + 搜索 + 导入 -->
           <div class="flex flex-wrap items-center justify-between gap-3.5">
             <div class="flex flex-wrap items-center gap-2">
@@ -1549,7 +1626,7 @@ onBeforeUnmount(() => {
                       {{ getDisplayComposer(item) }}
                     </span>
                     <span class="text-[13px] font-medium font-sans text-[var(--text-muted)] tabular-nums shrink-0">
-                      {{ item.measures }}{{ locale === 'en-US' ? 'm' : '小节' }} · {{ item.targetBpm }} BPM
+                      {{ item.measures }} {{ msg.library.barsUnit }} · {{ item.targetBpm }} BPM
                     </span>
                   </div>
                 </div>
@@ -1568,8 +1645,15 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- ==================== TAB 03 · 课程（Oil Skills 细分割线分组 2 列网格） ==================== -->
-        <div v-else-if="activeEditorialTab === 'courses'" key="courses" class="mt-8 space-y-9">
+        <!-- ==================== TAB 03 · 课程（细分割线分组 2 列网格） ==================== -->
+        <div
+          v-else-if="activeEditorialTab === 'courses'"
+          id="editorial-tabpanel-courses"
+          key="courses"
+          role="tabpanel"
+          aria-labelledby="editorial-tab-courses"
+          class="mt-8 space-y-9"
+        >
           <section
             v-for="tier in courseTierGroups"
             :key="`ed-tier-${tier.tierId}`"
@@ -1651,7 +1735,14 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- ==================== TAB 04 · 琴房（1120px 中轴精装声学预览卡） ==================== -->
-        <div v-else-if="activeEditorialTab === 'studio'" key="studio" class="mt-8">
+        <div
+          v-else-if="activeEditorialTab === 'studio'"
+          id="editorial-tabpanel-studio"
+          key="studio"
+          role="tabpanel"
+          aria-labelledby="editorial-tab-studio"
+          class="mt-8"
+        >
           <div
             class="rounded-[24px] p-8 xl:p-9 border space-y-7"
             :style="{
@@ -1789,6 +1880,7 @@ onBeforeUnmount(() => {
                     v-for="wk in STUDIO_WHITE_KEYS_17"
                     :key="`swk-${wk.midi}`"
                     type="button"
+                    :aria-label="wk.label"
                     class="relative rounded-b-[10px] rounded-t-[4px] border border-black/15 flex items-end justify-center pb-2.5 text-[13px] font-sans tabular-nums font-medium transition-transform focus-ring"
                     :style="
                       activeMiniKeys.has(wk.midi)
@@ -1803,6 +1895,9 @@ onBeforeUnmount(() => {
                     @pointerup="releaseMiniKey(wk.midi)"
                     @pointerleave="releaseMiniKey(wk.midi)"
                     @pointercancel="releaseMiniKey(wk.midi)"
+                    @keydown="handleMiniKeyDown($event, wk.midi)"
+                    @keyup="handleMiniKeyUp($event, wk.midi)"
+                    @blur="releaseMiniKey(wk.midi)"
                   >
                     {{ wk.label }}
                   </button>
@@ -1826,6 +1921,9 @@ onBeforeUnmount(() => {
                   @pointerup="releaseMiniKey(bk.midi)"
                   @pointerleave="releaseMiniKey(bk.midi)"
                   @pointercancel="releaseMiniKey(bk.midi)"
+                  @keydown="handleMiniKeyDown($event, bk.midi)"
+                  @keyup="handleMiniKeyUp($event, bk.midi)"
+                  @blur="releaseMiniKey(bk.midi)"
                 />
               </div>
             </div>
@@ -1843,8 +1941,15 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- ==================== TAB 05 · 档案（Oil 关于我 同款个人练琴手账） ==================== -->
-        <div v-else-if="activeEditorialTab === 'archive'" key="archive" class="mt-8 space-y-6">
+        <!-- ==================== TAB 05 · 档案（个人练琴手账） ==================== -->
+        <div
+          v-else-if="activeEditorialTab === 'archive'"
+          id="editorial-tabpanel-archive"
+          key="archive"
+          role="tabpanel"
+          aria-labelledby="editorial-tab-archive"
+          class="mt-8 space-y-6"
+        >
           <div
             class="rounded-[24px] p-8 xl:p-9 border space-y-6"
             :style="{
@@ -1859,7 +1964,7 @@ onBeforeUnmount(() => {
                   {{ locale === 'en-US' ? 'PRACTICE JOURNAL' : '练琴手账' }}
                 </div>
                 <h3 class="font-display text-[1.625rem] font-bold tracking-tight text-[var(--text-main)] mt-1">
-                  {{ libraryStore.settings.userName }}
+                  {{ libraryStore.displayUserName }}
                 </h3>
               </div>
 
@@ -2014,7 +2119,7 @@ onBeforeUnmount(() => {
         </Transition>
       </section>
 
-      <!-- ⑤ 底部极简快捷目录（Oil 联系/ELSEWHERE 风格）+ 极简页脚 -->
+      <!-- ⑤ 底部极简快捷目录（工作室导航索引）+ 极简页脚 -->
       <footer class="mt-16 pt-9 border-t" :style="{ borderColor: 'var(--border-card)' }">
         <div class="text-[14px] font-sans font-semibold tracking-[0.14em] text-[var(--text-muted)] mb-4">
           {{ locale === 'en-US' ? 'STUDIO DIRECTORY' : '工作室快捷目录' }}

@@ -1,5 +1,5 @@
 ================================================================================
-ORANGE MUSIC v1.1.1 — THIRD-PARTY SOFTWARE, AUDIO, SCORE & FONT NOTICES
+ORANGE MUSIC v1.1.2 — THIRD-PARTY SOFTWARE, AUDIO, SCORE & FONT NOTICES
 ================================================================================
 
 Orange Music Copyright (c) 2026 Orange Music Contributors

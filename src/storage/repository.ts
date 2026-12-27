@@ -17,7 +17,7 @@ import type {
   ReverbPresetId,
   UserSettings,
 } from '../engine/types';
-import { calculateConsecutiveDays, formatDateKey, localDayTimestamp } from '../engine/evaluator/scorer';
+import { calculateConsecutiveDays, formatDateKey, localDayTimestamp } from '../utils/date';
 
 const DB_VERSION = 1;
 
@@ -173,6 +173,20 @@ export function migrateLegacyUserName(rawName: string | undefined): {
     userName: rawName!,
     migrated: false,
   };
+}
+
+/**
+ * 在英文模式下将未自定义的默认中文昵称展示为 Piano Learner，不破坏已保存自定义昵称
+ */
+export function resolveDisplayUserName(
+  rawName: string | undefined,
+  locale: 'zh-CN' | 'en-US'
+): string {
+  const trimmed = rawName?.trim() ?? '';
+  if (!trimmed || trimmed === DEFAULT_USER_SETTINGS.userName) {
+    return locale === 'en-US' ? 'Piano Learner' : DEFAULT_USER_SETTINGS.userName;
+  }
+  return trimmed;
 }
 
 function resolveCanonicalScoreTitle(scoreId: string, fallback: string): string {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   BookOpen,
@@ -14,7 +14,6 @@ import {
   X,
 } from 'lucide-vue-next';
 import CourseDetailSheet, { type CourseLaunchPayload } from '../components/CourseDetailSheet.vue';
-import DesktopEditorialHome from '../components/desktop/DesktopEditorialHome.vue';
 import ScoreDetailSheet from '../components/ScoreDetailSheet.vue';
 import CuratedRail, { type CuratedRailCardItem } from '../components/ui/CuratedRail.vue';
 import ScoreCoverArt from '../components/ui/ScoreCoverArt.vue';
@@ -27,9 +26,13 @@ import {
   matchesScoreFilter,
   type CuratedLibraryFilter,
 } from '../data/curated-rails';
-import { formatDateKey } from '../engine/evaluator/scorer';
+import { formatDateKey } from '../utils/date';
 import { levelToRoman } from '../engine/score/cover-generator';
-import { MAX_IMPORT_FILE_BYTES } from '../engine/score/musicxml-parser';
+import { MAX_IMPORT_FILE_BYTES } from '../config/import-limits';
+
+const DesktopEditorialHome = defineAsyncComponent(
+  () => import('../components/desktop/DesktopEditorialHome.vue')
+);
 import { useLocale, useMessages } from '../i18n';
 import { useLibraryStore, type UnifiedScoreItem } from '../stores/library';
 import { useUiStore } from '../stores/ui';
@@ -427,7 +430,7 @@ function onFileChange(e: Event): void {
       @change="onFileChange"
     />
 
-    <!-- >= 768px 平板（非手机自然横屏）与桌面：统一「网页工作室版」Oil® 居中单栏杂志中轴主页 -->
+    <!-- >= 768px 平板（非手机自然横屏）与桌面：统一「网页工作室版」编辑杂志风居中单栏杂志中轴主页 -->
     <DesktopEditorialHome
       v-if="uiStore.isWebStudioLayout"
       :is-dragging-files="isDragging"

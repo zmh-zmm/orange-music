@@ -17,7 +17,7 @@ import {
   Upload,
   X,
 } from 'lucide-vue-next';
-import { formatDateKey } from '../../engine/evaluator/scorer';
+import { formatDateKey } from '../../utils/date';
 import { formatActiveStudioSummary, useLocale, useMessages, type LocaleCode } from '../../i18n';
 import { engineRuntime, useDeviceStore } from '../../stores/device';
 import { useInstrumentStore } from '../../stores/instrument';
@@ -45,6 +45,8 @@ const touchStartY = ref<number | null>(null);
 const isSwipingDrawer = ref(false);
 const swipeDragX = ref(0);
 const drawerPanelRef = ref<HTMLElement | null>(null);
+const langZhBtnRef = ref<HTMLButtonElement | null>(null);
+const langEnBtnRef = ref<HTMLButtonElement | null>(null);
 
 function resetSwipeState(): void {
   isSwipingDrawer.value = false;
@@ -100,6 +102,15 @@ watch(
   }
 );
 
+watch(
+  () => uiStore.isWebStudioLayout,
+  (isStudio) => {
+    if (isStudio && uiStore.sideDrawerOpen) {
+      closeDrawer();
+    }
+  }
+);
+
 const todayMinutes = computed(() => {
   const todayKey = formatDateKey(Date.now());
   return libraryStore.activityByDay.find((d) => d.dateKey === todayKey)?.minutes ?? 0;
@@ -144,7 +155,10 @@ const recentQuickScores = computed<QuickScoreCard[]>(() => {
     picks.push({
       id: item.id,
       title: libraryStore.resolveLocalizedScoreTitle(item.id, item.title, locale.value),
-      badge: item.difficultyLabel,
+      badge:
+        locale.value === 'en-US'
+          ? item.difficultyLabelEn || item.difficultyLabel
+          : item.difficultyLabel,
     });
     if (picks.length >= 3) return picks;
   }
@@ -207,6 +221,15 @@ function switchDrawerLocale(nextLocale: LocaleCode): void {
   if (locale.value === nextLocale) return;
   setLocale(nextLocale);
   uiStore.showToast(msg.common.langSwitchedToast, 'info', 1600);
+}
+
+function toggleDrawerLocaleFocus(nextLocale: LocaleCode): void {
+  switchDrawerLocale(nextLocale);
+  if (nextLocale === 'zh-CN') {
+    langZhBtnRef.value?.focus();
+  } else {
+    langEnBtnRef.value?.focus();
+  }
 }
 
 function handleDrawerPresetClick(id: MemoryPresetId): void {
@@ -283,7 +306,7 @@ const quickTools = computed(() => [
               <BrandMark size="md" />
               <div class="min-w-0 flex-1">
                 <div class="text-[13px] font-bold text-[var(--text-main)] truncate">
-                  {{ libraryStore.settings.userName }}
+                  {{ libraryStore.displayUserName }}
                 </div>
                 <div class="text-[11px] font-medium text-[var(--text-muted)] truncate tabular-nums">
                   {{ msg.drawer.streakTodayPrefix }} {{ libraryStore.consecutiveDays }}{{ msg.drawer.daySuffix }}·{{ msg.drawer.todayLabel }}{{ todayMinutes }}{{ msg.common.minShort }}
@@ -530,22 +553,34 @@ const quickTools = computed(() => [
                 }"
               />
               <button
+                ref="langZhBtnRef"
                 type="button"
                 role="radio"
                 :aria-checked="locale === 'zh-CN'"
-                class="relative z-10 text-[12px] font-bold rounded-full transition-colors press-feedback"
+                :tabindex="locale === 'zh-CN' ? 0 : -1"
+                class="relative z-10 text-[12px] font-bold rounded-full transition-colors press-feedback focus-ring"
                 :style="{ color: locale === 'zh-CN' ? 'var(--brand-ink)' : 'var(--text-muted)' }"
                 @click="switchDrawerLocale('zh-CN')"
+                @keydown.left.prevent="toggleDrawerLocaleFocus('en-US')"
+                @keydown.right.prevent="toggleDrawerLocaleFocus('en-US')"
+                @keydown.up.prevent="toggleDrawerLocaleFocus('en-US')"
+                @keydown.down.prevent="toggleDrawerLocaleFocus('en-US')"
               >
                 {{ msg.drawer.langZhShort }}
               </button>
               <button
+                ref="langEnBtnRef"
                 type="button"
                 role="radio"
                 :aria-checked="locale === 'en-US'"
-                class="relative z-10 text-[12px] font-bold rounded-full transition-colors press-feedback"
+                :tabindex="locale === 'en-US' ? 0 : -1"
+                class="relative z-10 text-[12px] font-bold rounded-full transition-colors press-feedback focus-ring"
                 :style="{ color: locale === 'en-US' ? 'var(--brand-ink)' : 'var(--text-muted)' }"
                 @click="switchDrawerLocale('en-US')"
+                @keydown.left.prevent="toggleDrawerLocaleFocus('zh-CN')"
+                @keydown.right.prevent="toggleDrawerLocaleFocus('zh-CN')"
+                @keydown.up.prevent="toggleDrawerLocaleFocus('zh-CN')"
+                @keydown.down.prevent="toggleDrawerLocaleFocus('zh-CN')"
               >
                 {{ msg.drawer.langEnShort }}
               </button>

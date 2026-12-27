@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
   AlertTriangle,
@@ -48,7 +48,8 @@ useDialogA11y(
   clearConfirmDialogRef,
   () => {
     showClearConfirmDialog.value = false;
-  }
+  },
+  { initialFocusRef: clearCancelBtnRef }
 );
 
 const clearConfirmTitleId = 'settings-clear-confirm-title';
@@ -62,7 +63,7 @@ const pedalActionOptions = computed(() => [
 ]);
 
 const avatarInitial = computed(() => {
-  const name = libraryStore.settings.userName.trim();
+  const name = libraryStore.displayUserName.trim();
   return name ? name.slice(0, 1).toUpperCase() : 'O';
 });
 
@@ -153,22 +154,11 @@ async function applySettingsRouteQuery(): Promise<void> {
   }
 }
 
-function handleDialogKeydown(e: KeyboardEvent): void {
-  if (showClearConfirmDialog.value && e.key === 'Escape') {
-    closeClearConfirm();
-  }
-}
-
 onMounted(() => {
-  window.addEventListener('keydown', handleDialogKeydown);
   if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
     uiStore.setOfflineReady(true);
   }
   void applySettingsRouteQuery();
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleDialogKeydown);
 });
 
 watch(
@@ -223,10 +213,8 @@ async function handleApplyPwaUpdate(): Promise<void> {
   await uiStore.applyPwaUpdate();
 }
 
-async function openClearConfirm(): Promise<void> {
+function openClearConfirm(): void {
   showClearConfirmDialog.value = true;
-  await nextTick();
-  clearCancelBtnRef.value?.focus({ preventScroll: true });
 }
 
 function closeClearConfirm(): void {
@@ -285,7 +273,7 @@ async function confirmClearAll(): Promise<void> {
           >
             <input
               type="text"
-              :value="libraryStore.settings.userName"
+              :value="libraryStore.displayUserName"
               :aria-label="msg.settings.nicknameLabel"
               :placeholder="msg.settings.nicknamePlaceholder"
               class="flex-1 min-w-0 bg-transparent text-[16px] md:text-[0.95rem] font-medium focus:outline-none focus-visible:outline-none text-[var(--text-main)]"
@@ -404,6 +392,7 @@ async function confirmClearAll(): Promise<void> {
 
       <button
         type="button"
+        :aria-expanded="showBackupAccordion"
         class="w-full px-4 py-3.5 lg:px-5 lg:py-4 flex items-center justify-between gap-2 text-left press-feedback"
         @click="showBackupAccordion = !showBackupAccordion"
       >
@@ -590,6 +579,7 @@ async function confirmClearAll(): Promise<void> {
           </div>
           <ToggleSwitch
             :model-value="libraryStore.settings.enablePedalDoubleTap"
+            :aria-label="msg.settings.pedalTitle"
             @update:model-value="
               saveProfileField(
                 { enablePedalDoubleTap: $event },
@@ -602,6 +592,7 @@ async function confirmClearAll(): Promise<void> {
         <SegmentedControl
           v-if="libraryStore.settings.enablePedalDoubleTap"
           size="sm"
+          :aria-label="msg.settings.pedalActionAria"
           :model-value="libraryStore.settings.pedalDoubleTapAction"
           :options="pedalActionOptions"
           @update:model-value="
@@ -627,6 +618,7 @@ async function confirmClearAll(): Promise<void> {
         </div>
         <ToggleSwitch
           :model-value="libraryStore.settings.enableLowKeyShortcuts"
+          :aria-label="msg.settings.lowKeyTitle"
           @update:model-value="
             saveProfileField(
               { enableLowKeyShortcuts: $event },
@@ -645,6 +637,7 @@ async function confirmClearAll(): Promise<void> {
     >
       <button
         type="button"
+        :aria-expanded="showSupportAccordion"
         class="w-full px-4 py-3.5 lg:px-5 lg:py-4 flex items-center justify-between gap-2 text-left press-feedback"
         @click="showSupportAccordion = !showSupportAccordion"
       >

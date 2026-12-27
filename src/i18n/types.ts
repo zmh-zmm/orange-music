@@ -38,6 +38,7 @@ export interface LocaleMessages {
     loadingLabel: string;
     runnerLoadingAria: string;
     runnerEasterEggHint: string;
+    toggleSwitchAria: string;
   };
   nav: {
     dashboard: string;
@@ -64,6 +65,7 @@ export interface LocaleMessages {
     devicePanelTitle: string;
     deviceStatusConnected: string;
     deviceStatusReadyKeys: string;
+    primaryNavAria: string;
   };
   modes: {
     practice: string;
@@ -572,6 +574,7 @@ export interface LocaleMessages {
     exportCancelledToast: string;
     exportFailToast: string;
     exportDurationClampNote: string;
+    filterAria: string;
   };
   settings: {
     pageTitle: string;
@@ -620,6 +623,7 @@ export interface LocaleMessages {
     pedalToggledOn: string;
     pedalToggledOff: string;
     pedalActionChanged: string;
+    pedalActionAria: string;
     lowKeyTitle: string;
     lowKeyDesc: string;
     lowKeyToggledOn: string;

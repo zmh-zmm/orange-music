@@ -109,8 +109,7 @@
         }
       },
       "pedals": {
-        "down": "pedals/down.mp3",
-        "up": "pedals/up.mp3"
+        "down": "pedals/down.mp3"
       }
     },
     "electric_piano": {
