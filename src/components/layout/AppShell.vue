@@ -15,9 +15,9 @@ import {
   Settings,
   Sun,
   Moon,
-  Languages,
 } from 'lucide-vue-next';
 import { APP_CONFIG } from '../../config/app';
+import { hasWelcomedHomeStorage, resolveHomeInitialMode } from '../../data/editorial-home';
 import { useLocale, useMessages } from '../../i18n';
 import { PRIMARY_NAV_ROUTES, resolveActiveNavIndex } from '../../router/routes';
 import { useDeviceStore } from '../../stores/device';
@@ -69,7 +69,19 @@ const navItems = computed(() =>
 
 const activeTabIndex = computed(() => resolveActiveNavIndex(route.path));
 
-const desktopActiveNavIndex = computed(() => activeTabIndex.value);
+const homeDisplayMode = computed(() =>
+  resolveHomeInitialMode(
+    route.query as Record<string, unknown>,
+    uiStore.welcomedHome || hasWelcomedHomeStorage()
+  )
+);
+
+const desktopActiveNavIndex = computed(() => {
+  if (route.path === '/' || route.path === '/library') {
+    return homeDisplayMode.value === 'featured' ? -1 : 0;
+  }
+  return activeTabIndex.value;
+});
 
 const isStandExpanded = computed(
   () =>
@@ -86,6 +98,17 @@ const isSimulatedLandscape = computed(
 
 const isPracticeRoute = computed(() => route.path === '/practice');
 
+const isMobileLandscapeRail = computed(
+  () => !isStandExpanded.value && uiStore.isCompactLandscape
+);
+
+const isFixedStageRoute = computed(
+  () =>
+    isPracticeRoute.value ||
+    (route.path === '/instrument' &&
+      (uiStore.isWebStudioLayout || uiStore.isCompactLandscape))
+);
+
 const isSecondaryDeepRoute = computed(
   () =>
     route.path.startsWith('/settings') ||
@@ -101,8 +124,8 @@ const activeDeviceIcon = computed(() => {
   return Keyboard;
 });
 
-function toggleQuickLanguage(): void {
-  const next = locale.value === 'zh-CN' ? 'en-US' : 'zh-CN';
+function switchLanguage(next: 'zh-CN' | 'en-US'): void {
+  if (locale.value === next) return;
   setLocale(next);
   uiStore.showToast(msg.common.langSwitchedToast, 'info', 1400);
 }
@@ -216,14 +239,42 @@ onBeforeUnmount(() => {
 
 function go(to: string | { path: string; query?: Record<string, string> }): void {
   const targetPath = typeof to === 'string' ? to : to.path;
+  const targetTab = typeof to !== 'string' ? to.query?.tab : undefined;
   const hasQuery = typeof to !== 'string' && Boolean(to.query && Object.keys(to.query).length > 0);
   if (!hasQuery && targetPath === route.path) return;
+  if (
+    hasQuery &&
+    targetPath === route.path &&
+    targetTab &&
+    route.query.tab === targetTab &&
+    !route.query.courseId
+  ) {
+    mainScrollRef.value?.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
   uiStore.setRouteTransitionMode('tab-fade');
   void router.push(to);
 }
 
+function navigateDesktopPrimary(item: { id: string; path: string }): void {
+  uiStore.markHomeWelcomed();
+  if (item.id === 'library') {
+    go({ path: '/', query: { tab: 'repertoire' } });
+  } else {
+    go(item.path);
+  }
+}
+
 function handleBrandLogoClick(): void {
   if (uiStore.recordLogoTap()) {
+    return;
+  }
+  if (uiStore.isWebStudioLayout) {
+    if (route.path === '/' && homeDisplayMode.value === 'featured') {
+      mainScrollRef.value?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    go({ path: '/', query: { tab: 'featured' } });
     return;
   }
   go('/');
@@ -283,19 +334,96 @@ watch(
         class="pointer-events-none absolute inset-0 z-50 overflow-hidden"
       />
 
-      <!-- 工作区容器：桌面主页 `/` 由 DesktopEditorialHome 自绘非吸顶杂志顶栏；子路由渲染 52px 极简返回顶栏 -->
-      <div class="relative flex-1 min-w-0 min-h-0 flex flex-col h-full">
-        <!-- A. 平板与桌面统一网页工作室子路由纤薄顶栏（主页 `/` 自绘，专注全屏时隐藏让出 100% 宽度） -->
-        <header
-          v-if="!isStandExpanded && route.path !== '/' && uiStore.isWebStudioLayout"
-          data-testid="web-studio-subroute-header"
-          class="flex shrink-0 h-[3.5rem] z-30 items-center justify-between px-4 lg:px-6 border-b backdrop-blur-md select-none"
+      <!-- 全站工作区容器：手机横屏渲染贴左 56px 竖向图标轨；其余视口纵向布局（专注全屏时隐藏） -->
+      <div
+        class="relative flex-1 min-w-0 min-h-0 flex h-full"
+        :class="isMobileLandscapeRail ? 'flex-row' : 'flex-col'"
+      >
+        <!-- 手机自然横屏（宽>高 且 高<480px）贴左 56px 竖向图标导航轨 -->
+        <aside
+          v-if="isMobileLandscapeRail"
+          data-testid="mobile-landscape-rail"
+          class="shrink-0 z-30 border-r backdrop-blur-md flex flex-col items-center justify-between py-1.5 select-none"
           :style="{
+            width: 'calc(56px + env(safe-area-inset-left, 0px))',
+            paddingLeft: 'env(safe-area-inset-left, 0px)',
             backgroundColor: 'var(--bg-header)',
-            borderColor: 'var(--border-card)',
+            borderColor: 'var(--rule-editorial)',
           }"
         >
-          <!-- 左侧 Orange Music 返回首页（仅二级深页展示 ← 返回图标；1.1s 内三连击召唤五线谱火柴人彩蛋） -->
+          <button
+            type="button"
+            data-testid="landscape-rail-drawer-btn"
+            class="relative w-11 h-11 rounded-2xl flex items-center justify-center press-feedback text-[var(--text-main)] focus-ring"
+            :aria-label="msg.drawer.openMenuAria"
+            :title="msg.drawer.openMenuAria"
+            @click="uiStore.setSideDrawerOpen(true)"
+          >
+            <span class="flex flex-col items-start gap-[4px]">
+              <span class="w-[17px] h-[2px] rounded-full bg-current" />
+              <span class="w-[12px] h-[2px] rounded-full bg-current" />
+              <span class="w-[15px] h-[2px] rounded-full bg-current" />
+            </span>
+            <span
+              v-if="deviceStore.hasAnyPianoConnected"
+              class="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-emerald-500 ring-2 ring-[var(--bg-header)]"
+              aria-hidden="true"
+            />
+          </button>
+
+          <nav
+            class="flex flex-col items-center gap-1"
+            :aria-label="msg.nav.primaryNavAria"
+          >
+            <button
+              v-for="(item, idx) in navItems"
+              :key="`rail-${item.path}`"
+              type="button"
+              :aria-current="activeTabIndex === idx ? 'page' : undefined"
+              :aria-label="item.fullLabel"
+              :title="item.fullLabel"
+              class="w-11 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors press-feedback focus-ring"
+              :style="
+                activeTabIndex === idx
+                  ? {
+                      backgroundColor: 'var(--brand-soft)',
+                      color: 'var(--brand-ink)',
+                    }
+                  : {
+                      color: 'var(--text-muted)',
+                    }
+              "
+              @click="go(item.path)"
+            >
+              <component :is="item.icon" class="w-[18px] h-[18px] shrink-0" />
+              <span class="text-[10px] font-semibold leading-none">{{ item.label }}</span>
+            </button>
+          </nav>
+
+          <button
+            type="button"
+            data-testid="landscape-rail-logo-btn"
+            class="w-11 h-11 rounded-xl flex items-center justify-center press-feedback focus-ring"
+            :aria-label="APP_CONFIG.name"
+            :title="APP_CONFIG.name"
+            @click="handleBrandLogoClick"
+          >
+            <BrandMark size="sm" />
+          </button>
+        </aside>
+
+        <div class="relative flex-1 min-w-0 min-h-0 flex flex-col h-full">
+        <!-- A. 平板与桌面全站统一 54px 出版级细线顶栏 -->
+        <header
+          v-if="!isStandExpanded && uiStore.isWebStudioLayout"
+          data-testid="web-studio-subroute-header"
+          class="flex shrink-0 h-[3.375rem] z-30 items-center justify-between px-4 lg:px-6 border-b backdrop-blur-md select-none shadow-none"
+          :style="{
+            backgroundColor: 'var(--bg-editorial-header)',
+            borderColor: 'var(--rule-editorial)',
+          }"
+        >
+          <!-- 左侧 Orange Music 返回品牌扉页（仅二级深页展示 ← 返回图标；1.1s 内三连击召唤五线谱火柴人彩蛋） -->
           <button
             type="button"
             data-testid="desktop-sub-logo-btn"
@@ -310,7 +438,7 @@ watch(
             <span>{{ APP_CONFIG.name }}</span>
           </button>
 
-          <!-- 中间极简 4 入口文字轻切换（与手机底栏共用 PRIMARY_NAV_ROUTES 唯一路由源） -->
+          <!-- 中间唯一 4 入口文字轻切换（曲馆 · 练琴 · 琴房 · 档案，与手机底栏共用 PRIMARY_NAV_ROUTES） -->
           <nav class="flex items-center gap-0.5 lg:gap-1" :aria-label="msg.nav.primaryNavAria">
             <template v-for="(item, idx) in navItems" :key="`top-${item.path}`">
               <span v-if="idx > 0" class="text-[var(--text-muted)] opacity-35 px-1 lg:px-1.5 select-none">·</span>
@@ -325,19 +453,19 @@ watch(
                     ? { color: 'var(--text-main)' }
                     : { color: 'var(--text-muted)' }
                 "
-                @click="go(item.id === 'library' ? { path: '/', query: { tab: 'repertoire' } } : item.path)"
+                @click="navigateDesktopPrimary(item)"
               >
                 <span>{{ item.label }}</span>
                 <span
                   v-if="desktopActiveNavIndex === idx"
                   aria-hidden="true"
-                  class="absolute left-2.5 right-2.5 lg:left-3.5 lg:right-3.5 bottom-0.5 h-[2.5px] rounded-full bg-[var(--brand-line)]"
+                  class="absolute left-2.5 right-2.5 lg:left-3.5 lg:right-3.5 bottom-0.5 h-[2px] rounded-full bg-[var(--brand-line)]"
                 />
               </button>
             </template>
           </nav>
 
-          <!-- 右侧硬件外设连接微胶囊 + 中/EN + 明暗切换 + 设置（平板 768–1023px 隐藏长文案仅留图标与绿点） -->
+          <!-- 右侧统一顺序：[设备连接胶囊] [中 | EN] [明暗切换] [设置] -->
           <div class="flex items-center gap-1.5 lg:gap-2 shrink-0">
             <button
               type="button"
@@ -354,8 +482,8 @@ watch(
                       color: 'var(--color-correct)',
                     }
                   : {
-                      backgroundColor: 'var(--bg-card)',
-                      borderColor: 'var(--border-card)',
+                      backgroundColor: 'var(--surface-score-paper)',
+                      borderColor: 'var(--rule-editorial)',
                       color: 'var(--text-body)',
                     }
               "
@@ -369,27 +497,48 @@ watch(
               />
             </button>
 
-            <button
-              type="button"
-              class="h-9 px-3 rounded-full font-sans text-[0.875rem] font-medium border inline-flex items-center gap-1.5 press-feedback focus-ring"
-              :style="{
-                backgroundColor: 'var(--bg-card)',
-                borderColor: 'var(--border-card)',
-                color: 'var(--text-body)',
-              }"
-              :title="msg.nav.toggleLang"
-              @click="toggleQuickLanguage"
+            <div
+              class="inline-flex items-center gap-1 lg:gap-1.5 font-sans text-[0.875rem] font-semibold mx-0.5"
+              role="group"
+              :aria-label="msg.nav.toggleLang"
             >
-              <Languages class="w-4 h-4 shrink-0" />
-              <span>{{ locale === 'zh-CN' ? '中' : 'EN' }}</span>
-            </button>
+              <button
+                type="button"
+                data-testid="header-lang-zh-btn"
+                class="relative px-1.5 py-1 rounded-lg transition-colors focus-ring"
+                :class="locale === 'zh-CN' ? 'text-[var(--text-main)]' : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'"
+                @click="switchLanguage('zh-CN')"
+              >
+                中
+                <span
+                  v-if="locale === 'zh-CN'"
+                  aria-hidden="true"
+                  class="absolute left-0.5 right-0.5 bottom-0 h-[2px] rounded-full bg-[var(--brand-line)]"
+                />
+              </button>
+              <span class="text-[var(--text-muted)] opacity-35">|</span>
+              <button
+                type="button"
+                data-testid="header-lang-en-btn"
+                class="relative px-1.5 py-1 rounded-lg transition-colors focus-ring"
+                :class="locale === 'en-US' ? 'text-[var(--text-main)]' : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'"
+                @click="switchLanguage('en-US')"
+              >
+                EN
+                <span
+                  v-if="locale === 'en-US'"
+                  aria-hidden="true"
+                  class="absolute left-0.5 right-0.5 bottom-0 h-[2px] rounded-full bg-[var(--brand-line)]"
+                />
+              </button>
+            </div>
 
             <button
               type="button"
               class="w-9 h-9 rounded-full border flex items-center justify-center press-feedback focus-ring"
               :style="{
-                backgroundColor: 'var(--bg-card)',
-                borderColor: 'var(--border-card)',
+                backgroundColor: 'var(--surface-score-paper)',
+                borderColor: 'var(--rule-editorial)',
                 color: 'var(--text-body)',
               }"
               :aria-label="msg.nav.toggleTheme"
@@ -411,8 +560,8 @@ watch(
                       color: 'var(--brand-ink)',
                     }
                   : {
-                      backgroundColor: 'var(--bg-card)',
-                      borderColor: 'var(--border-card)',
+                      backgroundColor: 'var(--surface-score-paper)',
+                      borderColor: 'var(--rule-editorial)',
                       color: 'var(--text-body)',
                     }
               "
@@ -425,9 +574,9 @@ watch(
           </div>
         </header>
 
-        <!-- B. 手机极简顶栏（仅 <768px 手机与手机自然横屏显示，平板彻底切入网页工作室顶栏） -->
+        <!-- B. 手机竖屏极简顶栏（仅 <768px 手机竖屏显示；手机横屏改走左侧 56px 图标轨） -->
         <header
-          v-if="!isStandExpanded && !uiStore.isWebStudioLayout"
+          v-if="!isStandExpanded && !uiStore.isWebStudioLayout && !uiStore.isCompactLandscape"
           data-testid="mobile-minimal-header"
           class="shrink-0 z-30 flex items-center justify-between px-3.5 border-b backdrop-blur-md select-none"
           :style="{
@@ -473,14 +622,14 @@ watch(
         <main
           ref="mainScrollRef"
           class="relative flex-1 min-h-0 overflow-x-hidden scroll-contain hairline-scroll"
-          :class="isPracticeRoute ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'"
+          :class="isFixedStageRoute ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'"
         >
           <slot />
         </main>
 
-        <!-- C. 手机底部原生感 4-Tab 弹性发光胶囊导航栏（平板及以上隐藏，净赚 +62px 纵向视野） -->
+        <!-- C. 手机竖屏底部原生感 4-Tab 弹性发光胶囊导航栏（手机横屏与平板及以上隐藏） -->
         <nav
-          v-if="!isStandExpanded && !uiStore.isWebStudioLayout"
+          v-if="!isStandExpanded && !uiStore.isWebStudioLayout && !uiStore.isCompactLandscape"
           data-testid="mobile-bottom-tabbar"
           :aria-label="msg.nav.primaryNavAria"
           class="shrink-0 z-30 border-t backdrop-blur-md select-none"
@@ -544,6 +693,7 @@ watch(
           </div>
         </nav>
 
+        </div>
         <AppToast />
         <SideMenuDrawer />
       </div>

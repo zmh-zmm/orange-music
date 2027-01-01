@@ -593,16 +593,16 @@ describe('v0.9.0 Batch 1: Core Engine, Performance, Offline & Compliance', () =>
     expect(viteSrc).toContain('orange-music-latin-fonts-v1');
     expect(viteSrc).toContain('orange-music-cjk-fonts-v1');
 
-    // 2. 合规文件与版本同步 (1.2.1 / v1.2.1)
+    // 2. 合规文件与版本同步 (1.3.0 / v1.3.0)
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
       private?: boolean;
       license?: string;
     };
     expect(pkg.private).toBeUndefined();
-    expect(pkg.version).toBe('1.2.1');
+    expect(pkg.version).toBe('1.3.4');
     expect(pkg.license).toBe('AGPL-3.0-or-later');
-    expect(APP_CONFIG.version).toBe('v1.2.1');
+    expect(APP_CONFIG.version).toBe('v1.3.4');
 
     expect(existsSync(resolve(ROOT, 'public/LICENSE.txt'))).toBe(true);
     expect(existsSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'))).toBe(true);

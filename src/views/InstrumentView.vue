@@ -357,6 +357,10 @@ const activeStudioRange = computed<'37' | '88'>(() => {
   return '37';
 });
 
+const isPinnedStudioViewport = computed(
+  () => uiStore.isWebStudioLayout || uiStore.isCompactLandscape
+);
+
 function setStudioRangeMode(range: '37' | '88'): void {
   userToggledStudioRange.value = true;
   studioRangeMode.value = range;
@@ -397,52 +401,23 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="w-full md:w-[94%] lg:w-[88%] xl:w-[82%] 2xl:w-[76%] max-w-[1800px] mx-auto px-3.5 md:px-4 lg:px-6 py-3 md:py-3.5 lg:py-2 space-y-3 md:space-y-2.5 lg:space-y-2">
-    <!-- 1. 顶部标题与真采样状态胶囊 + 网页快捷去练琴 -->
-    <div class="px-1 flex flex-col md:flex-row md:items-center md:justify-between gap-2 md:gap-4">
-      <div class="space-y-0.5 min-w-0">
-        <div class="flex items-center gap-2.5 lg:gap-3">
-          <h1 class="text-[18px] md:font-display md:text-[1.45rem] lg:text-[1.5rem] font-bold tracking-tight text-[var(--text-main)] truncate">
-            {{ msg.instrument.pageTitle }}
-          </h1>
-          <span
-            class="px-2.5 py-1 lg:px-3 lg:py-1 rounded-full text-[11px] md:text-[0.8rem] font-semibold shrink-0 tabular-nums"
-            :style="statusBadge.style"
-          >
-            {{ statusBadge.text }}
-          </span>
-        </div>
-        <p class="text-xs md:text-[0.85rem] text-[var(--text-body)]">
-          {{ msg.instrument.pageSubtitle }}
-        </p>
-      </div>
-
-      <!-- 快捷联动入口（平板与桌面端右置） -->
-      <button
-        type="button"
-        class="w-full md:w-auto md:min-w-[16rem] lg:min-w-[18rem] rounded-2xl px-3.5 py-2 md:px-4 md:py-2 flex items-center justify-between gap-3 text-left press-feedback"
-        :style="{
-          backgroundColor: 'var(--brand-soft)',
-          color: 'var(--brand-ink)',
-        }"
-        @click="router.push('/practice')"
-      >
-        <div class="flex items-center gap-2 min-w-0 flex-1">
-          <Play class="w-3.5 h-3.5 lg:w-4 lg:h-4 fill-current shrink-0" />
-          <span class="text-xs md:text-[0.875rem] font-semibold leading-snug tabular-nums truncate">
-            {{ activeStudioSummary }}
-          </span>
-        </div>
-        <span class="inline-flex items-center gap-1 text-xs md:text-[0.875rem] font-bold shrink-0">
-          <span>{{ msg.instrument.goPracticeBtn }}</span>
-          <ArrowRight class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
-        </span>
-      </button>
-    </div>
-
-    <!-- 琴房双视图切换（乐器台 | 混音台） + 共用 M1-M4 记忆预设栏（切视图零闪烁零断音） -->
-    <div class="flex flex-col md:flex-row md:items-center gap-2.5">
-      <div class="w-full md:w-[220px] shrink-0" data-testid="studio-tab-switcher">
+  <div
+    class="w-full md:w-[94%] lg:w-[88%] xl:w-[82%] 2xl:w-[76%] max-w-[1800px] mx-auto px-3.5 md:px-4 lg:px-6"
+    :class="
+      uiStore.isCompactLandscape
+        ? 'flex flex-col h-full min-h-0 gap-1.5 py-1.5'
+        : isPinnedStudioViewport
+          ? 'flex flex-col h-full min-h-0 gap-2 lg:gap-2.5 py-2 lg:py-2.5'
+          : 'py-3 space-y-3'
+    "
+  >
+    <!-- 0. 手机自然横屏（844x390）：单行 44px 极简控制条，隐藏长副标且 M1–M4 显示清晰短名不截断 -->
+    <div
+      v-if="uiStore.isCompactLandscape"
+      data-testid="studio-compact-landscape-bar"
+      class="shrink-0 min-h-[44px] flex items-center gap-1.5"
+    >
+      <div class="w-[144px] shrink-0" data-testid="studio-tab-switcher">
         <SegmentedControl
           :model-value="activeStudioTab"
           :options="studioTabOptions"
@@ -452,24 +427,205 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <section class="piano-card flex-1 p-2.5 lg:px-3 lg:py-2 flex flex-col sm:flex-row sm:items-center gap-2">
-        <div class="flex items-center justify-between sm:justify-start gap-2 shrink-0">
-          <span class="text-xs lg:text-[13px] font-semibold text-[var(--text-body)] truncate">
-            {{ msg.instrument.presetsTitle }}
+      <div class="grid grid-cols-4 gap-1 flex-1 min-w-0">
+        <button
+          v-for="preset in instrumentStore.presets"
+          :key="`ls-${preset.id}`"
+          type="button"
+          :data-testid="`preset-btn-${preset.id}`"
+          :aria-pressed="instrumentStore.activePresetId === preset.id"
+          class="min-h-[38px] px-1 rounded-xl text-xs font-bold tabular-nums text-center transition-colors press-feedback focus-ring"
+          :style="
+            savePresetMode
+              ? {
+                  backgroundColor: 'var(--brand-soft)',
+                  color: 'var(--brand-ink)',
+                  boxShadow: 'inset 0 0 0 1px var(--brand-primary)',
+                }
+              : instrumentStore.activePresetId === preset.id
+                ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }
+          "
+          @pointerdown="handlePresetPointerDown(preset.id, $event)"
+          @pointermove="handlePresetPointerMove($event)"
+          @pointerup="clearLongPress"
+          @pointerleave="clearLongPress"
+          @pointercancel="clearLongPress"
+          @click="handlePresetClick(preset.id, $event)"
+        >
+          {{ preset.id }}
+        </button>
+      </div>
+
+      <button
+        type="button"
+        class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 press-feedback focus-ring"
+        :style="
+          savePresetMode
+            ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+            : { backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }
+        "
+        :aria-label="savePresetMode ? msg.instrument.savePresetPickHint : msg.instrument.savePresetBtn"
+        :title="savePresetMode ? msg.instrument.savePresetPickHint : msg.instrument.savePresetBtn"
+        @click="toggleSavePresetMode"
+      >
+        <BookmarkPlus class="w-4 h-4" />
+      </button>
+
+      <button
+        type="button"
+        class="h-10 px-2.5 rounded-xl inline-flex items-center gap-1 text-xs font-bold shrink-0 whitespace-nowrap press-feedback focus-ring"
+        :style="{
+          backgroundColor: 'var(--brand-soft)',
+          color: 'var(--brand-ink)',
+        }"
+        @click="router.push('/practice')"
+      >
+        <Play class="w-3.5 h-3.5 fill-current" />
+        <span>{{ msg.nav.tabPractice }}</span>
+      </button>
+    </div>
+
+    <!-- 1. 桌面 / 平板 / 手机竖屏顶部区（shrink-0 绝不随中间工作区滚出首屏） -->
+    <div v-else class="shrink-0 space-y-2">
+      <div class="px-1 flex flex-col md:flex-row md:items-center md:justify-between gap-2 md:gap-4">
+        <div class="space-y-0.5 min-w-0">
+          <div class="flex items-center gap-2.5 lg:gap-3">
+            <h1 class="text-[18px] md:font-display md:text-[1.45rem] lg:text-[1.5rem] font-bold tracking-tight text-[var(--text-main)] truncate">
+              {{ msg.instrument.pageTitle }}
+            </h1>
+            <span
+              class="px-2.5 py-1 lg:px-3 lg:py-1 rounded-full text-[11px] md:text-[0.8rem] font-semibold shrink-0 tabular-nums"
+              :style="statusBadge.style"
+            >
+              {{ statusBadge.text }}
+            </span>
+          </div>
+          <p class="text-xs md:text-[0.85rem] text-[var(--text-body)]">
+            {{ msg.instrument.pageSubtitle }}
+          </p>
+        </div>
+
+        <!-- 快捷联动入口（平板与桌面端右置） -->
+        <button
+          type="button"
+          class="w-full md:w-auto md:min-w-[16rem] lg:min-w-[18rem] rounded-2xl px-3.5 py-2 md:px-4 md:py-2 flex items-center justify-between gap-3 text-left press-feedback"
+          :style="{
+            backgroundColor: 'var(--brand-soft)',
+            color: 'var(--brand-ink)',
+          }"
+          @click="router.push('/practice')"
+        >
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            <Play class="w-3.5 h-3.5 lg:w-4 lg:h-4 fill-current shrink-0" />
+            <span class="text-xs md:text-[0.875rem] font-semibold leading-snug tabular-nums truncate">
+              {{ activeStudioSummary }}
+            </span>
+          </div>
+          <span class="inline-flex items-center gap-1 text-xs md:text-[0.875rem] font-bold shrink-0">
+            <span>{{ msg.instrument.goPracticeBtn }}</span>
+            <ArrowRight class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
           </span>
-          <div class="flex items-center gap-1.5 shrink-0 sm:hidden">
+        </button>
+      </div>
+
+      <!-- 琴房双视图切换（乐器台 | 混音台） + 共用 M1-M4 记忆预设栏（切视图零闪烁零断音） -->
+      <div class="flex flex-col md:flex-row md:items-center gap-2.5">
+        <div class="w-full md:w-[220px] shrink-0" data-testid="studio-tab-switcher">
+          <SegmentedControl
+            :model-value="activeStudioTab"
+            :options="studioTabOptions"
+            :aria-label="`${msg.instrument.tabInstruments} / ${msg.instrument.tabMixer}`"
+            size="sm"
+            @update:model-value="setStudioTab"
+          />
+        </div>
+
+        <section class="editorial-desk-panel flex-1 p-2 lg:px-3 lg:py-1.5 flex flex-col sm:flex-row sm:items-center gap-2">
+          <div class="flex items-center justify-between sm:justify-start gap-2 shrink-0">
+            <span class="text-xs lg:text-[13px] font-semibold text-[var(--text-body)] truncate">
+              {{ msg.instrument.presetsTitle }}
+            </span>
+            <div class="flex items-center gap-1.5 shrink-0 sm:hidden">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11.5px] font-medium shrink-0 press-feedback focus-ring"
+                :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-body)' }"
+                @click="handleResetPresets($event)"
+              >
+                <RotateCcw class="w-3 h-3" />
+                <span>{{ msg.instrument.resetPresetsBtn }}</span>
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11.5px] font-semibold shrink-0 press-feedback focus-ring"
+                :style="
+                  savePresetMode
+                    ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                    : { backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }
+                "
+                @click="toggleSavePresetMode"
+              >
+                <BookmarkPlus class="w-3.5 h-3.5" />
+                <span>{{ savePresetMode ? msg.instrument.savePresetPickHint : msg.instrument.savePresetBtn }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-4 gap-1.5 flex-1 min-w-0">
+            <button
+              v-for="preset in instrumentStore.presets"
+              :key="preset.id"
+              type="button"
+              :data-testid="`preset-btn-${preset.id}`"
+              :aria-pressed="instrumentStore.activePresetId === preset.id"
+              class="rounded-xl px-1.5 py-1.5 text-center transition-colors press-feedback focus-ring"
+              :style="
+                savePresetMode
+                  ? {
+                      backgroundColor: 'var(--brand-soft)',
+                      color: 'var(--brand-ink)',
+                      boxShadow: 'inset 0 0 0 1px var(--brand-primary)',
+                    }
+                  : instrumentStore.activePresetId === preset.id
+                    ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                    : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }
+              "
+              @pointerdown="handlePresetPointerDown(preset.id, $event)"
+              @pointermove="handlePresetPointerMove($event)"
+              @pointerup="clearLongPress"
+              @pointerleave="clearLongPress"
+              @pointercancel="clearLongPress"
+              @click="handlePresetClick(preset.id, $event)"
+            >
+              <div class="text-xs lg:text-[13px] font-bold tabular-nums leading-none">{{ preset.id }}</div>
+              <div
+                class="text-[11px] lg:text-[11.5px] truncate mt-0.5 leading-tight"
+                :class="
+                  instrumentStore.activePresetId === preset.id && !savePresetMode
+                    ? 'text-white font-medium'
+                    : 'text-[var(--text-muted)]'
+                "
+              >
+                {{ getPresetTitle(preset.id) }}
+              </div>
+            </button>
+          </div>
+
+          <div class="hidden sm:flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              class="inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11.5px] font-medium shrink-0 press-feedback focus-ring"
+              data-testid="reset-presets-btn"
+              class="inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11.5px] lg:text-[12.5px] font-medium shrink-0 press-feedback focus-ring"
               :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-body)' }"
               @click="handleResetPresets($event)"
             >
-              <RotateCcw class="w-3 h-3" />
+              <RotateCcw class="w-3 h-3 lg:w-3.5 lg:h-3.5" />
               <span>{{ msg.instrument.resetPresetsBtn }}</span>
             </button>
             <button
               type="button"
-              class="inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11.5px] font-semibold shrink-0 press-feedback focus-ring"
+              class="inline-flex items-center gap-1 h-8 px-3 rounded-full text-[12px] lg:text-[12.5px] font-semibold shrink-0 press-feedback focus-ring"
               :style="
                 savePresetMode
                   ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
@@ -481,76 +637,12 @@ onBeforeUnmount(() => {
               <span>{{ savePresetMode ? msg.instrument.savePresetPickHint : msg.instrument.savePresetBtn }}</span>
             </button>
           </div>
-        </div>
-
-        <div class="grid grid-cols-4 gap-1.5 flex-1 min-w-0">
-          <button
-            v-for="preset in instrumentStore.presets"
-            :key="preset.id"
-            type="button"
-            :data-testid="`preset-btn-${preset.id}`"
-            :aria-pressed="instrumentStore.activePresetId === preset.id"
-            class="rounded-xl px-1.5 py-1.5 text-center transition-colors press-feedback focus-ring"
-            :style="
-              savePresetMode
-                ? {
-                    backgroundColor: 'var(--brand-soft)',
-                    color: 'var(--brand-ink)',
-                    boxShadow: 'inset 0 0 0 1px var(--brand-primary)',
-                  }
-                : instrumentStore.activePresetId === preset.id
-                  ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
-                  : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }
-            "
-            @pointerdown="handlePresetPointerDown(preset.id, $event)"
-            @pointermove="handlePresetPointerMove($event)"
-            @pointerup="clearLongPress"
-            @pointerleave="clearLongPress"
-            @pointercancel="clearLongPress"
-            @click="handlePresetClick(preset.id, $event)"
-          >
-            <div class="text-xs lg:text-[13px] font-bold tabular-nums leading-none">{{ preset.id }}</div>
-            <div
-              class="text-[11px] lg:text-[11.5px] truncate mt-0.5 leading-tight"
-              :class="
-                instrumentStore.activePresetId === preset.id && !savePresetMode
-                  ? 'text-white font-medium'
-                  : 'text-[var(--text-muted)]'
-              "
-            >
-              {{ getPresetTitle(preset.id) }}
-            </div>
-          </button>
-        </div>
-
-        <div class="hidden sm:flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            data-testid="reset-presets-btn"
-            class="inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11.5px] lg:text-[12.5px] font-medium shrink-0 press-feedback focus-ring"
-            :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-body)' }"
-            @click="handleResetPresets($event)"
-          >
-            <RotateCcw class="w-3 h-3 lg:w-3.5 lg:h-3.5" />
-            <span>{{ msg.instrument.resetPresetsBtn }}</span>
-          </button>
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 h-8 px-3 rounded-full text-[12px] lg:text-[12.5px] font-semibold shrink-0 press-feedback focus-ring"
-            :style="
-              savePresetMode
-                ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
-                : { backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }
-            "
-            @click="toggleSavePresetMode"
-          >
-            <BookmarkPlus class="w-3.5 h-3.5" />
-            <span>{{ savePresetMode ? msg.instrument.savePresetPickHint : msg.instrument.savePresetBtn }}</span>
-          </button>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
 
+    <!-- 中部可滚动声学工作区（桌面/平板/手机横屏自动flex-1独立滚动，绝不挤掉底部常驻钢琴） -->
+    <div :class="isPinnedStudioViewport ? 'flex-1 min-h-0 overflow-y-auto hairline-scroll pr-0.5' : ''">
     <!-- 混音台视图 -->
     <StudioMixerPanel v-if="activeStudioTab === 'mixer'" />
 
@@ -1030,9 +1122,17 @@ onBeforeUnmount(() => {
     </section>
     </div>
     </div>
+    </div>
 
-    <!-- 6. 底部实时演奏键盘（手机 37 键 / 桌面 88 键宽域试音） + 八度调节 -->
-    <div class="space-y-2">
+    <!-- 6. 底部固定常驻实时演奏键盘（桌面/平板/手机横屏固定视口底端永不卸载） + 八度调节 -->
+    <div
+      data-testid="instrument-bottom-keyboard"
+      :class="
+        isPinnedStudioViewport
+          ? 'shrink-0 border-t border-[var(--rule-editorial)] pt-1.5 space-y-1'
+          : 'space-y-2'
+      "
+    >
       <div class="flex items-center justify-between px-1 text-xs lg:text-[14px]">
         <span class="font-medium text-[var(--text-muted)] truncate pr-2">
           {{ keyboardRoutingSummary }}

@@ -105,6 +105,7 @@ export const useDeviceStore = defineStore('device', () => {
 
   const keyboardEnabled = ref(true);
   const keyboardOctaveShift = ref(0);
+  const leftOctaveShift = ref(0);
   const sustainDown = ref(false);
 
   const showConnectModal = ref(false);
@@ -200,8 +201,12 @@ export const useDeviceStore = defineStore('device', () => {
             // ignore outside pinia context
           }
         },
+        onLeftOctaveShiftChange: (shift) => {
+          leftOctaveShift.value = shift;
+        },
       },
-      initialOctaveShift
+      initialOctaveShift,
+      leftOctaveShift.value
     );
 
     engineRuntime.mockBleDriver = new MockBlePianoDriver(
@@ -486,6 +491,12 @@ export const useDeviceStore = defineStore('device', () => {
     }
   }
 
+  function setLeftOctaveShift(shift: number): void {
+    initDrivers();
+    engineRuntime.keyboardDriver?.setLeftOctaveShift(shift);
+    leftOctaveShift.value = engineRuntime.keyboardDriver?.getLeftOctaveShift() ?? 0;
+  }
+
   function triggerVirtualKey(midi: number, isDown: boolean): void {
     engineRuntime.instrument.unlockSync();
     initDrivers();
@@ -530,6 +541,7 @@ export const useDeviceStore = defineStore('device', () => {
     mockProfile,
     keyboardEnabled,
     keyboardOctaveShift,
+    leftOctaveShift,
     sustainDown,
     showConnectModal,
     audioAllowed,
@@ -557,6 +569,7 @@ export const useDeviceStore = defineStore('device', () => {
     stopMockPlayback,
     setKeyboardEnabled,
     setOctaveShift,
+    setLeftOctaveShift,
     triggerVirtualKey,
     applyShortcutSettings,
   };

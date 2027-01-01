@@ -214,7 +214,7 @@ describe('v1.0.7 Cross-Device Web Studio Scale (Tablet 768–1023px & Desktop >=
     mobileLib.unmount();
   });
 
-  it('5. PracticeView.vue：平板 960x560 渲染单行 B1 控制台、隐藏手机底部大橙色栏，且默认触屏 37 键（桌面默认 88 键）', async () => {
+  it('5. PracticeView.vue：平板 960x560 渲染单行 B1 控制台、隐藏手机底部大橙色栏，且默认触屏 37 键（桌面默认自适应音域）', async () => {
     const libraryStore = useLibraryStore();
     await libraryStore.init();
     const uiStore = useUiStore();
@@ -260,7 +260,7 @@ describe('v1.0.7 Cross-Device Web Studio Scale (Tablet 768–1023px & Desktop >=
 
     const desktopPractice = await mountPractice(1440, 900);
     expect(desktopPractice.find('[data-testid="desktop-practice-toolbar"]').exists()).toBe(true);
-    expect(desktopPractice.get('[data-testid="kb-stub"]').attributes('data-range')).toBe('88');
+    expect(desktopPractice.get('[data-testid="kb-stub"]').attributes('data-range')).toBe('adaptive');
     desktopPractice.unmount();
   }, 15_000);
 
@@ -280,11 +280,11 @@ describe('v1.0.7 Cross-Device Web Studio Scale (Tablet 768–1023px & Desktop >=
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.2.1');
-    expect(APP_CONFIG.version).toBe('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.2.1');
+    expect(pkg.version).toBe('1.3.4');
+    expect(APP_CONFIG.version).toBe('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.3.4');
   });
 });

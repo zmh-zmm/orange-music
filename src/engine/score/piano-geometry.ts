@@ -1,4 +1,9 @@
-export type PianoRangeMode = '37' | '88';
+export type PianoRangeMode = '37' | '88' | 'adaptive';
+
+export interface AdaptiveKeyBounds {
+  minMidi: number;
+  maxMidi: number;
+}
 
 export interface PianoKeySlot {
   midi: number;
@@ -18,23 +23,135 @@ export interface PianoOctaveLine {
 const BLACK_SEMITONES = new Set([1, 3, 6, 8, 10]);
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
-export function getPianoRangeBounds(rangeMode: PianoRangeMode): {
+function countWhiteKeysBetween(minMidi: number, maxMidi: number): number {
+  let count = 0;
+  for (let m = minMidi; m <= maxMidi; m++) {
+    if (!BLACK_SEMITONES.has(m % 12)) count++;
+  }
+  return Math.max(1, count);
+}
+
+/**
+ * 自适应曲目音域键盘窗口计算（纯 TS，零 Vue/DOM 依赖）
+ * - 常规 37–49 键窗口，起止对齐 C 或 B 边界，使单白键宽阔舒适
+ * - 短音域曲目（含双手低高音在内 <= maxKeys）一次性完整囊括全部曲目音符
+ * - 跨度 > maxKeys 的大曲围绕当前 expectedNextNotes 所在八度平滑滑动，确保双手待弹音完整入镜
+ */
+export function computeAdaptiveKeyRange(
+  scoreNotes: ReadonlyArray<{ midi: number }>,
+  expectedNextNotes: ReadonlyArray<{ midi: number }>,
+  minKeys = 37,
+  maxKeys = 49
+): AdaptiveKeyBounds {
+  const safeMinKeys = Math.max(24, Math.min(88, Math.round(minKeys)));
+  const safeMaxKeys = Math.max(safeMinKeys, Math.min(88, Math.round(maxKeys)));
+
+  const floorToC = (midi: number): number => {
+    const clamped = Math.max(21, Math.min(108, Math.round(midi)));
+    if (clamped < 24) return 21;
+    return Math.max(24, Math.floor(clamped / 12) * 12);
+  };
+  const ceilToC = (midi: number): number => {
+    const clamped = Math.max(21, Math.min(108, Math.round(midi)));
+    return Math.min(108, Math.ceil(clamped / 12) * 12);
+  };
+
+  const pool = scoreNotes.length > 0 ? scoreNotes : expectedNextNotes;
+  if (pool.length === 0) {
+    return { minMidi: 48, maxMidi: 84 };
+  }
+
+  let rawMin = Infinity;
+  let rawMax = -Infinity;
+  for (let i = 0; i < pool.length; i++) {
+    const m = pool[i].midi;
+    if (m < rawMin) rawMin = m;
+    if (m > rawMax) rawMax = m;
+  }
+
+  const snappedMin = floorToC(rawMin);
+  const snappedMax = ceilToC(rawMax);
+
+  if (snappedMax - snappedMin + 1 <= safeMaxKeys) {
+    let minMidi = snappedMin;
+    let maxMidi = Math.max(snappedMax, Math.min(108, minMidi + safeMinKeys - 1));
+    if (maxMidi - minMidi + 1 < safeMinKeys) {
+      minMidi = Math.max(21, maxMidi - safeMinKeys + 1);
+    }
+    if (rawMin < minMidi) {
+      minMidi = floorToC(rawMin);
+    }
+    if (rawMax > maxMidi) {
+      maxMidi = ceilToC(rawMax);
+    }
+    if (maxMidi - minMidi + 1 > safeMaxKeys) {
+      maxMidi = Math.min(108, minMidi + safeMaxKeys - 1);
+    }
+    return { minMidi, maxMidi };
+  }
+
+  // 跨度大于 maxKeys：围绕 expectedNextNotes 平滑聚焦
+  const focusPool = expectedNextNotes.length > 0 ? expectedNextNotes : pool;
+  let expMin = Infinity;
+  let expMax = -Infinity;
+  for (let i = 0; i < focusPool.length; i++) {
+    const m = focusPool[i].midi;
+    if (m < expMin) expMin = m;
+    if (m > expMax) expMax = m;
+  }
+
+  const expCenter = (expMin + expMax) / 2;
+  let winMin = floorToC(Math.round(expCenter - (safeMaxKeys - 1) / 2));
+  winMin = Math.max(snappedMin, winMin);
+  let winMax = Math.min(108, winMin + safeMaxKeys - 1);
+  if (winMax > snappedMax) {
+    winMax = snappedMax;
+    winMin = Math.max(21, winMax - safeMaxKeys + 1);
+  }
+
+  if (expMin < winMin) {
+    winMin = Math.max(21, floorToC(expMin));
+    winMax = Math.min(108, winMin + safeMaxKeys - 1);
+  }
+  if (expMax > winMax) {
+    winMax = Math.min(108, ceilToC(expMax));
+    winMin = Math.max(21, winMax - safeMaxKeys + 1);
+  }
+
+  return { minMidi: winMin, maxMidi: winMax };
+}
+
+export function getPianoRangeBounds(
+  rangeMode: PianoRangeMode,
+  adaptiveBounds?: AdaptiveKeyBounds | null
+): {
   minMidi: number;
   maxMidi: number;
   totalWhites: number;
 } {
-  return rangeMode === '88'
-    ? { minMidi: 21, maxMidi: 108, totalWhites: 52 }
-    : { minMidi: 48, maxMidi: 84, totalWhites: 22 };
+  if (rangeMode === '88') {
+    return { minMidi: 21, maxMidi: 108, totalWhites: 52 };
+  }
+  if (rangeMode === 'adaptive' && adaptiveBounds) {
+    const minMidi = Math.max(21, Math.min(96, Math.round(adaptiveBounds.minMidi)));
+    const maxMidi = Math.max(minMidi + 11, Math.min(108, Math.round(adaptiveBounds.maxMidi)));
+    return {
+      minMidi,
+      maxMidi,
+      totalWhites: countWhiteKeysBetween(minMidi, maxMidi),
+    };
+  }
+  return { minMidi: 48, maxMidi: 84, totalWhites: 22 };
 }
 
 /**
  * 计算与 PianoKeyboard.vue 完全一致的 1:1 琴键水平几何槽位（零 Vue 依赖）
  */
 export function computePianoKeySlots(
-  rangeMode: PianoRangeMode
+  rangeMode: PianoRangeMode,
+  adaptiveBounds?: AdaptiveKeyBounds | null
 ): Map<number, PianoKeySlot> {
-  const { minMidi, maxMidi, totalWhites } = getPianoRangeBounds(rangeMode);
+  const { minMidi, maxMidi, totalWhites } = getPianoRangeBounds(rangeMode, adaptiveBounds);
   const slots = new Map<number, PianoKeySlot>();
   let whiteCounter = 0;
 

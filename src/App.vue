@@ -247,7 +247,6 @@ onBeforeUnmount(() => {
     <RouterView v-slot="{ Component, route }">
       <Transition
         :name="uiStore.routeTransitionMode === 'page-turn' ? 'page-turn' : 'page-fade'"
-        :mode="uiStore.routeTransitionMode === 'page-turn' ? undefined : 'out-in'"
         @after-enter="handleRouteAfterEnter"
       >
         <component :is="Component" :key="route.path" class="route-view-frame" />

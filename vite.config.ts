@@ -148,11 +148,12 @@ export default defineConfig({
       workbox: {
         globPatterns: [
           '**/*.{js,css,html,ico,png,svg,mxl,webp}',
+          'fonts/*.woff2',
           ...CRITICAL_PRELOAD_FONT_PREFIXES.map((prefix) => `${prefix}*.woff2`),
         ],
         globIgnores: ['**/assets/osmd-*.js', '**/assets/echarts-*.js'],
         navigateFallbackDenylist: [
-          /^\/(samples|scores|covers|hero|assets)\//,
+          /^\/(samples|scores|covers|hero|fonts|assets)\//,
           /\.(?:txt|md|webmanifest|xml|mxl|mp3|webp|woff2?)$/i,
         ],
         ignoreURLParametersMatching: [/^v$/, /^utm_/, /^fbclid$/],

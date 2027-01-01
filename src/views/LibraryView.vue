@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   BookOpen,
@@ -29,10 +29,7 @@ import {
 import { formatDateKey } from '../utils/date';
 import { levelToRoman } from '../engine/score/cover-generator';
 import { MAX_IMPORT_FILE_BYTES } from '../config/import-limits';
-
-const DesktopEditorialHome = defineAsyncComponent(
-  () => import('../components/desktop/DesktopEditorialHome.vue')
-);
+import DesktopEditorialHome from '../components/desktop/DesktopEditorialHome.vue';
 import { useLocale, useMessages } from '../i18n';
 import { useLibraryStore, type UnifiedScoreItem } from '../stores/library';
 import { useUiStore } from '../stores/ui';
@@ -246,6 +243,7 @@ function launchScore(
   curriculumId?: string,
   extra?: { sectionId?: string; speedRatio?: number }
 ): void {
+  uiStore.markHomeWelcomed();
   libraryStore.selectedScoreId = scoreId;
   const query: Record<string, string> = { scoreId, mode };
   if (curriculumId) query.curriculumId = curriculumId;
@@ -309,7 +307,15 @@ const courseTierGroups = computed(() => {
 });
 
 async function applyLibraryRouteQuery(): Promise<void> {
-  if (route.query.tab === 'curriculum') {
+  if (route.query.tab === 'studio') {
+    void router.replace('/instrument');
+    return;
+  }
+  if (route.query.tab === 'archive') {
+    void router.replace('/archive');
+    return;
+  }
+  if (route.query.tab === 'curriculum' || route.query.tab === 'courses') {
     activeTab.value = 'curriculum';
   } else if (route.query.tab === 'repertoire' || route.query.import === '1') {
     activeTab.value = 'repertoire';
@@ -462,7 +468,7 @@ function onFileChange(e: Event): void {
       <div class="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          class="w-10 h-10 rounded-full flex items-center justify-center press-feedback focus-ring"
+          class="w-11 h-11 rounded-full flex items-center justify-center press-feedback focus-ring"
           :style="
             showSearch
               ? { backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }
@@ -478,7 +484,7 @@ function onFileChange(e: Event): void {
 
         <button
           type="button"
-          class="w-10 h-10 rounded-full flex items-center justify-center press-feedback focus-ring"
+          class="w-11 h-11 rounded-full flex items-center justify-center press-feedback focus-ring"
           :style="
             highlightImport || isDragging
               ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
@@ -511,8 +517,8 @@ function onFileChange(e: Event): void {
       </div>
     </div>
 
-    <!-- 2. 「乐曲」主画廊视图 -->
-    <template v-if="activeTab === 'repertoire'">
+    <!-- 2. 「乐曲」主画廊视图（v-show 保留已解码油画封面，消除反复切换乐曲/课程闪烁黑块） -->
+    <div v-show="activeTab === 'repertoire'" class="space-y-4">
       <!-- 可展开极简实时搜索框 -->
       <div
         v-if="showSearch"
@@ -607,30 +613,40 @@ function onFileChange(e: Event): void {
         </button>
       </section>
 
-      <!-- 2.2 极简罗马数字难度筛选行（静态原子态 + isolate overflow-hidden，杜绝移动端横滑层 GPU 瓦片撕裂） -->
-      <div
-        data-testid="mobile-filter-chips-row"
-        class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
-      >
-        <button
-          v-for="chip in filterChips"
-          :key="chip.id"
-          type="button"
-          class="min-h-[36px] px-3 rounded-full border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1 overflow-hidden isolate active:opacity-80 transition-opacity duration-100 focus-ring"
-          :class="
-            activeFilter === chip.id
-              ? 'bg-[var(--brand-primary)] text-white border-transparent'
-              : 'bg-[var(--bg-card)] text-[var(--text-body)] border-[var(--border-card)]'
-          "
-          @click="activeFilter = chip.id"
+      <!-- 2.2 极简罗马数字难度筛选行（静态原子态 + isolate overflow-hidden，杜绝移动端横滑层 GPU 瓦片撕裂；右侧渐隐提示可滑） -->
+      <div class="relative">
+        <div
+          data-testid="mobile-filter-chips-row"
+          class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 pr-4"
         >
-          <Heart
-            v-if="chip.isFav"
-            class="w-3 h-3"
-            :class="activeFilter === 'favorites' ? 'fill-current' : ''"
-          />
-          <span>{{ chip.label }}</span>
-        </button>
+          <button
+            v-for="chip in filterChips"
+            :key="chip.id"
+            type="button"
+            class="min-h-[44px] px-3.5 rounded-full border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1 overflow-hidden isolate active:opacity-80 transition-opacity duration-100 focus-ring"
+            :class="
+              activeFilter === chip.id
+                ? 'bg-[var(--brand-primary)] text-white border-transparent'
+                : 'bg-[var(--bg-card)] text-[var(--text-body)] border-[var(--border-card)]'
+            "
+            @click="activeFilter = chip.id"
+          >
+            <Heart
+              v-if="chip.isFav"
+              class="w-3 h-3"
+              :class="activeFilter === 'favorites' ? 'fill-current' : ''"
+            />
+            <span>{{ chip.label }}</span>
+          </button>
+        </div>
+        <div
+          data-testid="mobile-filter-chips-fade"
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-y-0 right-0 w-5"
+          :style="{
+            background: 'linear-gradient(to left, var(--bg-shell) 8%, transparent 100%)',
+          }"
+        />
       </div>
 
       <!-- 2.3 未筛选默认策展层级（3 条单排 5 首横拉轨道 + 末尾查看全部直达分类/教材 + 下方多列全部曲库） -->
@@ -790,10 +806,10 @@ function onFileChange(e: Event): void {
           </div>
         </div>
       </section>
-    </template>
+    </div>
 
-    <!-- 3. 「课程」两层分级公版经典微课程视图（外层按 3 大等级展示课程大卡片，点击进入课程详情逐节练） -->
-    <div v-else class="space-y-5 pb-3">
+    <!-- 3. 「课程」两层分级公版经典微课程视图（v-show 常驻切换零闪烁，外层按 3 大等级展示课程大卡片） -->
+    <div v-show="activeTab === 'curriculum'" class="space-y-5 pb-3">
       <section
         v-for="tier in courseTierGroups"
         :key="tier.tierId"
@@ -808,7 +824,7 @@ function onFileChange(e: Event): void {
           </span>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 lg:gap-5">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 lg:gap-5">
           <button
             v-for="course in tier.courses"
             :key="course.id"

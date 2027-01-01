@@ -20,7 +20,6 @@ import {
   AudioWaveform,
   ArrowLeft,
   ArrowRight,
-  ChevronRight,
   Eye,
   Keyboard,
   AlertTriangle,
@@ -46,6 +45,10 @@ import type { MemoryPresetId } from '../config/audio';
 import { COURSES_CATALOG } from '../data/courses';
 import type { ScoreSectionBookmark } from '../data/score-catalog';
 import { levelToRoman } from '../engine/score/cover-generator';
+import {
+  computeAdaptiveKeyRange,
+  type PianoRangeMode,
+} from '../engine/score/piano-geometry';
 import type { MockPerformanceProfile, PlayMode, WeakMeasureZone } from '../engine/types';
 
 const route = useRoute();
@@ -68,14 +71,14 @@ const showParamsSheet = ref(false);
 const showScorePickerSheet = ref(false);
 const showQuickGuide = ref(false);
 const scoreZoom = ref(1.0);
-const expandedRangeMode = ref<'37' | '88'>(
-  uiStore.isCompactStandViewport || uiStore.isCoarseTouchDevice ? '37' : '88'
+const expandedRangeMode = ref<PianoRangeMode>(
+  uiStore.isCompactStandViewport || uiStore.isCoarseTouchDevice ? '37' : 'adaptive'
 );
-const desktopRangeMode = ref<'37' | '88'>(
-  uiStore.isCoarseTouchDevice ? '37' : '88'
+const desktopRangeMode = ref<PianoRangeMode>(
+  uiStore.isCoarseTouchDevice ? '37' : 'adaptive'
 );
 const userToggledDesktopRange = ref(false);
-const tabletRangeMode = ref<'37' | '88'>('37');
+const tabletRangeMode = ref<PianoRangeMode>('37');
 const keyboardViewport = ref({ startRatio: 0, endRatio: 1 });
 const paramsSectionFilter = ref<'all' | 'tempo' | 'display' | 'studio'>('all');
 
@@ -151,14 +154,46 @@ const isExpanded = computed(
   () => uiStore.musicStandExpanded || uiStore.isCompactLandscape
 );
 
-const activeKeyboardRange = computed<'37' | '88'>(() => {
+const activeKeyboardRange = computed<PianoRangeMode>(() => {
+  // 瀑布流视图严守 1:1 琴键轨道对齐（网页/大谱架锁定 88 键全景，手机竖屏维持 37 键局部视窗）
+  if (uiStore.scoreNotationMode === 'waterfall') {
+    return uiStore.isWebStudioLayout || isExpanded.value ? '88' : '37';
+  }
   if (isExpanded.value) return expandedRangeMode.value;
   if (uiStore.isDesktopLayout) return desktopRangeMode.value;
   if (uiStore.isTabletLayout) return tabletRangeMode.value;
   return '37';
 });
 
-const keyboardRangeModel = computed<'37' | '88'>({
+const adaptiveKeyBounds = computed(() =>
+  computeAdaptiveKeyRange(
+    sessionStore.parsedScore?.notes ?? [],
+    sessionStore.practiceCompleted ? [] : sessionStore.expectedNextNotes,
+    37,
+    49
+  )
+);
+
+const allowKeyboardRangeToggle = computed(
+  () => uiStore.isWebStudioLayout && uiStore.scoreNotationMode !== 'waterfall'
+);
+
+function handleKeyboardRangeToggle(nextMode: 'adaptive' | '88'): void {
+  if (isExpanded.value) {
+    expandedRangeMode.value = nextMode;
+    return;
+  }
+  if (uiStore.isDesktopLayout) {
+    userToggledDesktopRange.value = true;
+    desktopRangeMode.value = nextMode;
+    return;
+  }
+  if (uiStore.isTabletLayout) {
+    tabletRangeMode.value = nextMode;
+  }
+}
+
+const keyboardRangeModel = computed<PianoRangeMode>({
   get: () => {
     if (isExpanded.value) return expandedRangeMode.value;
     if (uiStore.isDesktopLayout) return desktopRangeMode.value;
@@ -180,7 +215,7 @@ watch(
   () => uiStore.isCoarseTouchDevice,
   (isTouch) => {
     if (!userToggledDesktopRange.value) {
-      desktopRangeMode.value = isTouch ? '37' : '88';
+      desktopRangeMode.value = isTouch ? '37' : 'adaptive';
     }
   }
 );
@@ -200,10 +235,17 @@ const compactModeOptions = computed(() => [
   { value: 'assessment', label: msg.modes.assessmentShort, activeAccent: 'amber' as const },
 ]);
 
-const standKeyboardRangeOptions = computed(() => [
-  { value: '37', label: msg.practice.range37Smart },
-  { value: '88', label: msg.practice.range88Full },
-]);
+const standKeyboardRangeOptions = computed(() =>
+  uiStore.isCoarseTouchDevice || uiStore.isTabletLayout
+    ? [
+        { value: '37', label: msg.practice.range37Smart },
+        { value: '88', label: msg.practice.range88Full },
+      ]
+    : [
+        { value: 'adaptive', label: msg.practice.rangeAdaptiveSmart },
+        { value: '88', label: msg.practice.range88Full },
+      ]
+);
 
 const advanceOptions = computed(() => [
   { value: 'wait', label: msg.practice.advanceWait },
@@ -302,6 +344,17 @@ function isSpeedRatioActive(ratio: number): boolean {
   const expectedBpm = Math.max(40, Math.min(180, Math.round(target * ratio)));
   return Math.abs(sessionStore.practiceBpm - expectedBpm) <= 1;
 }
+
+const currentSpeedRatioPercent = computed<number | null>(() => {
+  const target = sessionStore.parsedScore?.targetBpm;
+  if (!target || target <= 0) return null;
+  return Math.max(25, Math.min(250, Math.round((sessionStore.practiceBpm / target) * 100)));
+});
+
+const isCustomSpeedOutsideToolbarPresets = computed(() => {
+  if ([0.7, 0.85, 1.0].some((r) => isSpeedRatioActive(r))) return false;
+  return currentSpeedRatioPercent.value !== null;
+});
 
 const activeScoreTitle = computed(() => {
   return (
@@ -635,9 +688,9 @@ watch(
 
 watch(isExpanded, (expanded) => {
   if (expanded) {
-    // 手机横屏与触屏平板大谱架默认使用宽大好点的 37 键智能追踪，非触屏桌面默认 88 键
+    // 手机横屏与触屏平板大谱架默认使用宽大好点的 37 键智能追踪，非触屏桌面默认自适应曲目音域
     expandedRangeMode.value =
-      uiStore.isCompactStandViewport || uiStore.isCoarseTouchDevice ? '37' : '88';
+      uiStore.isCompactStandViewport || uiStore.isCoarseTouchDevice ? '37' : 'adaptive';
   }
   if (
     expanded &&
@@ -737,7 +790,7 @@ onBeforeUnmount(() => {
     <div
       v-if="isExpanded"
       data-testid="practice-expanded-bar"
-      class="piano-card min-h-[42px] sm:min-h-[44px] lg:h-13 px-2 py-0.5 sm:px-2.5 lg:px-4 flex flex-nowrap items-center justify-between gap-1.5 lg:gap-2.5 shrink-0 overflow-hidden"
+      class="editorial-desk-panel min-h-[42px] sm:min-h-[44px] lg:h-13 px-2 py-0.5 sm:px-2.5 lg:px-4 flex flex-nowrap items-center justify-between gap-1.5 lg:gap-2.5 shrink-0 overflow-hidden"
     >
       <div class="flex flex-nowrap items-center gap-1.5 lg:gap-2 min-w-0 flex-1 overflow-hidden">
         <button
@@ -866,7 +919,7 @@ onBeforeUnmount(() => {
       <div
         v-if="uiStore.isWebStudioLayout"
         data-testid="desktop-practice-toolbar"
-        class="flex flex-nowrap items-center justify-between gap-2 lg:gap-2.5 piano-card px-2.5 lg:px-3.5 py-1.5 shrink-0"
+        class="flex flex-nowrap items-center justify-between gap-2 lg:gap-2.5 editorial-desk-panel px-2.5 lg:px-3.5 py-1.5 shrink-0"
       >
         <div class="flex items-center gap-2 lg:gap-2.5 min-w-0 flex-1">
           <button
@@ -901,6 +954,14 @@ onBeforeUnmount(() => {
             class="hidden lg:flex items-center gap-1 rounded-xl p-0.5 shrink-0"
             :style="{ backgroundColor: 'var(--bg-subtle)' }"
           >
+            <span
+              v-if="isCustomSpeedOutsideToolbarPresets && currentSpeedRatioPercent !== null"
+              data-testid="desktop-speed-active-custom"
+              class="h-7 px-2.5 rounded-lg text-[0.85rem] font-bold tabular-nums inline-flex items-center"
+              :style="{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }"
+            >
+              {{ currentSpeedRatioPercent }}%
+            </span>
             <button
               v-for="ratio in [0.7, 0.85, 1.0]"
               :key="`dt-spd-${ratio}`"
@@ -1047,15 +1108,15 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- B2. 仅手机竖屏顶部两行控制 -->
+      <!-- B2. 仅手机竖屏顶部精简两行控制（44px 触控热区，音色/状态合并入参数按钮释放谱面高度） -->
       <div v-else class="space-y-1.5 shrink-0">
-      <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 shrink-0 min-h-[44px]">
         <button
           type="button"
-          class="flex-1 min-w-0 h-10 rounded-2xl px-3 flex items-center justify-between gap-2 text-left press-feedback"
+          class="flex-1 min-w-0 h-11 min-h-[44px] rounded-xl px-3 flex items-center justify-between gap-2 text-left border press-feedback"
           :style="{
-            backgroundColor: 'var(--bg-card)',
-            boxShadow: 'var(--shadow-card)',
+            backgroundColor: 'var(--surface-score-paper)',
+            borderColor: 'var(--rule-editorial)',
             color: 'var(--text-main)',
           }"
           @click="showScorePickerSheet = true"
@@ -1068,52 +1129,43 @@ onBeforeUnmount(() => {
         </button>
 
         <button
-          v-if="sessionStore.mode === 'practice'"
           type="button"
-          data-testid="practice-guide-toggle-btn"
-          class="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 press-feedback"
-          :style="
-            showQuickGuide
-              ? {
-                  backgroundColor: 'var(--brand-soft)',
-                  boxShadow: 'var(--shadow-card)',
-                  color: 'var(--brand-ink)',
-                }
-              : {
-                  backgroundColor: 'var(--bg-card)',
-                  boxShadow: 'var(--shadow-card)',
-                  color: 'var(--text-main)',
-                }
-          "
-          :aria-label="msg.practice.guideAria"
-          :aria-expanded="showQuickGuide"
-          :title="msg.practice.guideAria"
-          @click="toggleQuickGuide"
-        >
-          <HelpCircle class="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          class="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 press-feedback"
+          data-testid="mobile-practice-params-btn"
+          class="relative h-11 min-h-[44px] px-2.5 rounded-xl border inline-flex items-center gap-1 shrink-0 press-feedback"
           :style="{
-            backgroundColor: 'var(--bg-card)',
-            boxShadow: 'var(--shadow-card)',
+            backgroundColor: 'var(--surface-score-paper)',
+            borderColor: 'var(--rule-editorial)',
             color: 'var(--text-main)',
           }"
           :aria-label="msg.practice.paramsAria"
-          :title="msg.practice.paramsAria"
+          :title="`${msg.practice.paramsAria} · ${activeStudioSummary}`"
           @click="showParamsSheet = true"
         >
           <SlidersHorizontal class="w-4 h-4" />
+          <VolumeX
+            v-if="sessionStore.mode === 'assessment'"
+            class="w-3.5 h-3.5 text-amber-600 dark:text-amber-400"
+          />
+          <span
+            v-else-if="instrumentStore.activePresetId"
+            class="text-[11px] font-bold tabular-nums"
+            :style="{ color: 'var(--brand-ink)' }"
+          >
+            {{ instrumentStore.activePresetId }}
+          </span>
+          <span
+            v-else
+            class="w-1.5 h-1.5 rounded-full bg-[var(--brand-line)]"
+            aria-hidden="true"
+          />
         </button>
 
         <button
           type="button"
-          class="h-10 px-2.5 rounded-2xl inline-flex items-center gap-1 text-xs font-semibold shrink-0 whitespace-nowrap press-feedback"
+          class="h-11 min-h-[44px] px-2.5 rounded-xl border inline-flex items-center gap-1 text-xs font-semibold shrink-0 whitespace-nowrap press-feedback"
           :style="{
-            backgroundColor: 'var(--bg-card)',
-            boxShadow: 'var(--shadow-card)',
+            backgroundColor: 'var(--surface-score-paper)',
+            borderColor: 'var(--rule-editorial)',
             color: 'var(--text-main)',
           }"
           :aria-label="msg.practice.openStandAria"
@@ -1124,48 +1176,39 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <SegmentedControl
-        size="sm"
-        class="shrink-0"
-        :model-value="sessionStore.mode"
-        :options="modeOptions"
-        @update:model-value="requestModeSwitch($event as PlayMode)"
-      />
+      <div class="flex items-center gap-1.5 shrink-0">
+        <SegmentedControl
+          size="sm"
+          class="flex-1 min-w-0"
+          :model-value="sessionStore.mode"
+          :options="modeOptions"
+          @update:model-value="requestModeSwitch($event as PlayMode)"
+        />
 
-      <!-- 显性「乐器台 ↔ 练琴台」实时音色与空间微胶囊（紧凑布局释放手机竖屏谱面高度） -->
-      <div class="shrink-0 flex items-center gap-1.5">
         <button
+          v-if="sessionStore.mode === 'practice'"
           type="button"
-          class="flex-1 min-w-0 min-h-[30px] py-0.5 px-2.5 rounded-xl flex items-center justify-between gap-2 text-[11.5px] font-medium press-feedback"
+          data-testid="practice-guide-toggle-btn"
+          class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center shrink-0 press-feedback"
           :style="
-            sessionStore.mode === 'assessment'
-              ? { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }
-              : { backgroundColor: 'var(--bg-card)', boxShadow: 'var(--shadow-card)', color: 'var(--text-body)' }
+            showQuickGuide
+              ? {
+                  backgroundColor: 'var(--brand-soft)',
+                  borderColor: 'var(--rule-editorial)',
+                  color: 'var(--brand-ink)',
+                }
+              : {
+                  backgroundColor: 'var(--surface-score-paper)',
+                  borderColor: 'var(--rule-editorial)',
+                  color: 'var(--text-main)',
+                }
           "
-          @click="showParamsSheet = true"
+          :aria-label="msg.practice.guideAria"
+          :aria-expanded="showQuickGuide"
+          :title="msg.practice.guideAria"
+          @click="toggleQuickGuide"
         >
-          <span class="inline-flex items-center gap-1.5 min-w-0">
-            <VolumeX
-              v-if="sessionStore.mode === 'assessment'"
-              class="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400"
-            />
-            <AudioWaveform
-              v-else
-              class="w-3.5 h-3.5 shrink-0"
-              :style="{ color: 'var(--brand-ink)' }"
-            />
-            <span class="truncate tabular-nums">
-              {{
-                isPercussionGuarded && sessionStore.mode !== 'assessment'
-                  ? msg.practice.percussionGuardHint
-                  : activeStudioSummary
-              }}
-            </span>
-          </span>
-          <span class="inline-flex items-center gap-0.5 shrink-0 font-semibold" :style="{ color: 'var(--brand-ink)' }">
-            <span v-if="instrumentStore.activePresetId">{{ instrumentStore.activePresetId }}</span>
-            <ChevronRight class="w-3.5 h-3.5" />
-          </span>
+          <HelpCircle class="w-4 h-4" />
         </button>
       </div>
       </div>
@@ -1281,6 +1324,7 @@ onBeforeUnmount(() => {
         :score="sessionStore.parsedScore"
         :loading="sessionStore.scoreLoading"
         :can-seek="sessionStore.mode === 'practice'"
+        :practice-completed="sessionStore.practiceCompleted"
         :current-step-index="sessionStore.currentGlobalStepIndex"
         :current-measure-number="sessionStore.currentMeasureNumber"
         :note-judgments="sessionStore.noteJudgments"
@@ -1335,25 +1379,28 @@ onBeforeUnmount(() => {
       />
     </KeepAlive>
 
-    <!-- 立体追踪钢琴（手机 37 键 / 桌面 默认 88 键全钢琴；支持一键隐藏扩大看谱视野） -->
+    <!-- 立体追踪钢琴（桌面五线谱/简谱默认自适应曲目音域 37–49 键，支持一键切换 88 键全景；瀑布流锁定 88 键） -->
     <PianoKeyboard
       v-if="!uiStore.hideVirtualKeyboard"
       :mode="sessionStore.mode"
-      :expected-next-notes="sessionStore.expectedNextNotes"
+      :expected-next-notes="sessionStore.practiceCompleted ? [] : sessionStore.expectedNextNotes"
       :last-feedback="sessionStore.lastFeedback"
       :range-mode="activeKeyboardRange"
+      :adaptive-bounds="adaptiveKeyBounds"
+      :allow-range-toggle="allowKeyboardRangeToggle"
       :is-expanded="isExpanded || uiStore.isWebStudioLayout"
       :enable-low-key-shortcuts="libraryStore.settings.enableLowKeyShortcuts"
       :idle-prompt-active="idlePromptActive"
       :show-black-key-labels="uiStore.showBlackKeyLabels"
       :collapsible="true"
       @viewport-change="handleKeyboardViewportChange"
+      @update:range-mode="handleKeyboardRangeToggle($event)"
       @hide="uiStore.setHideVirtualKeyboard(true)"
     />
     <div
       v-else
       data-testid="restore-virtual-keyboard-bar"
-      class="piano-card min-h-[44px] py-1 px-3.5 rounded-xl flex items-center justify-between gap-2 shrink-0 select-none"
+      class="editorial-desk-panel min-h-[44px] py-1 px-3.5 rounded-xl flex items-center justify-between gap-2 shrink-0 select-none"
     >
       <span class="text-[12px] lg:text-[13px] font-medium text-[var(--text-muted)] truncate">
         {{ msg.practice.keyboardHiddenHint }}
@@ -1376,8 +1423,8 @@ onBeforeUnmount(() => {
     <!-- 练习完成引导条（非循环练习到达曲末时显示） -->
     <div
       v-if="sessionStore.mode === 'practice' && sessionStore.practiceCompleted"
-      class="piano-card px-3.5 py-2.5 lg:px-4 lg:py-3 flex items-center justify-between gap-2.5 shrink-0"
-      :style="{ backgroundColor: 'var(--color-correct-bg)' }"
+      class="editorial-desk-panel px-3.5 py-2.5 lg:px-4 lg:py-3 flex items-center justify-between gap-2.5 shrink-0"
+      :style="{ backgroundColor: 'var(--color-correct-bg)', borderColor: 'var(--rule-editorial)' }"
     >
       <div class="flex items-center gap-2 min-w-0">
         <CheckCircle2

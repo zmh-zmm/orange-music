@@ -2,6 +2,10 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { APP_CONFIG } from '../config/app';
 import { createMultiTapTrigger } from '../components/ui/easter-egg-trigger';
+import {
+  hasWelcomedHomeStorage,
+  markWelcomedHomeStorage,
+} from '../data/editorial-home';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
 export type RouteTransitionMode = 'tab-fade' | 'page-turn';
@@ -51,7 +55,7 @@ function readPracticeDisplayPrefs(): PracticeDisplayPrefs {
     if (typeof localStorage === 'undefined') {
       return {
         idleHintEnabled: true,
-        showBlackKeyLabels: false,
+        showBlackKeyLabels: true,
         hideVirtualKeyboard: false,
       };
     }
@@ -63,20 +67,20 @@ function readPracticeDisplayPrefs(): PracticeDisplayPrefs {
     if (!raw) {
       return {
         idleHintEnabled: true,
-        showBlackKeyLabels: false,
+        showBlackKeyLabels: true,
         hideVirtualKeyboard: false,
       };
     }
     const parsed = JSON.parse(raw) as Partial<PracticeDisplayPrefs>;
     return {
       idleHintEnabled: parsed.idleHintEnabled !== false,
-      showBlackKeyLabels: Boolean(parsed.showBlackKeyLabels),
+      showBlackKeyLabels: parsed.showBlackKeyLabels !== false,
       hideVirtualKeyboard: Boolean(parsed.hideVirtualKeyboard),
     };
   } catch {
     return {
       idleHintEnabled: true,
-      showBlackKeyLabels: false,
+      showBlackKeyLabels: true,
       hideVirtualKeyboard: false,
     };
   }
@@ -119,6 +123,8 @@ export const useUiStore = defineStore('ui', () => {
   /** 彩蛋触发序号（重复触发时重置进度条与计时器） */
   const runnerEasterEggSeq = ref(0);
   const runnerEasterEggDurationMs = ref(2400);
+  /** 是否已完成首次品牌扉页访问（回访 `/` 直达曲馆谱桌） */
+  const welcomedHome = ref<boolean>(hasWelcomedHomeStorage());
 
   const initialPrefs = readNotationPrefs();
   /** 练琴谱面模式：五线谱 | 双手简谱（localStorage 持久化） */
@@ -268,6 +274,11 @@ export const useUiStore = defineStore('ui', () => {
     bootSplashVisible.value = visible;
   }
 
+  function markHomeWelcomed(): void {
+    welcomedHome.value = true;
+    markWelcomedHomeStorage();
+  }
+
   function recordLogoTap(nowMs?: number): boolean {
     if (logoTapTrigger.recordTap(nowMs)) {
       triggerRunnerEasterEgg();
@@ -395,6 +406,7 @@ export const useUiStore = defineStore('ui', () => {
     offlineReady,
     pwaUpdateAvailable,
     bootSplashVisible,
+    welcomedHome,
     runnerEasterEggVisible,
     runnerEasterEggSeq,
     runnerEasterEggDurationMs,
@@ -416,6 +428,7 @@ export const useUiStore = defineStore('ui', () => {
     registerPwaUpdateAction,
     applyPwaUpdate,
     setBootSplashVisible,
+    markHomeWelcomed,
     recordLogoTap,
     triggerRunnerEasterEgg,
     dismissRunnerEasterEgg,

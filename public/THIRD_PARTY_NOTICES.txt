@@ -1,5 +1,5 @@
 ================================================================================
-ORANGE MUSIC v1.2.1 — THIRD-PARTY SOFTWARE, AUDIO, SCORE & FONT NOTICES
+ORANGE MUSIC v1.3.4 — THIRD-PARTY SOFTWARE, AUDIO, SCORE & FONT NOTICES
 ================================================================================
 
 Orange Music Copyright (c) 2026 Orange Music Contributors
@@ -134,6 +134,8 @@ scores, public-domain artwork, and webfont packages bundled with Orange Music.
 - Plus Jakarta Sans (@fontsource-variable/plus-jakarta-sans) — Copyright Tokotype — SIL OFL 1.1
 - Noto Serif SC (@fontsource/noto-serif-sc, weight 700) — Copyright Google/Adobe — SIL OFL 1.1
 - Noto Sans SC (@fontsource/noto-sans-sc, weights 400, 600) — Copyright Google/Adobe — SIL OFL 1.1
+- Caveat (Weight 700 Bold, subsetted to /fonts/hero-handwriting-en.woff2) — Copyright Pablo Impallari — SIL OFL 1.1
+- Zhi Mang Xing (Regular, subsetted to /fonts/hero-handwriting-zh.woff2) — Copyright Wei Huang — SIL OFL 1.1
 
 ================================================================================
 Standard Short Texts (MIT / BSD-3-Clause / Apache-2.0 / CC-BY 3.0 Summary)

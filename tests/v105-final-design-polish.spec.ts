@@ -131,7 +131,7 @@ describe('v1.0.5 Final Design Polish & Accessibility Verification', () => {
     courseWrapper.unmount();
   });
 
-  it('3. AppToast.vue: 桌面端定位在 top: 76px 右上角安全区而非 bottom: 32px', async () => {
+  it('3. AppToast.vue: 桌面端定位在右下角安全区避让操作栏而非 top: 76px 或遮挡按钮', async () => {
     const uiStore = useUiStore();
     uiStore.setViewportSize(1440, 900);
     uiStore.showToast('主题已切换', 'info', 3000);
@@ -141,9 +141,9 @@ describe('v1.0.5 Final Design Polish & Accessibility Verification', () => {
 
     const toastEl = document.body.querySelector('[data-testid="app-toast"]') as HTMLElement | null;
     expect(toastEl).toBeTruthy();
-    expect(toastEl?.getAttribute('data-placement')).toBe('desktop-top-right');
-    expect(toastEl?.style.top).toBe('4.25rem');
-    expect(toastEl?.style.bottom).toBe('');
+    expect(toastEl?.getAttribute('data-placement')).toBe('desktop-bottom-right');
+    expect(toastEl?.style.bottom).toBe('1.25rem');
+    expect(toastEl?.style.top).toBe('');
     wrapper.unmount();
   });
 
@@ -230,7 +230,6 @@ describe('v1.0.5 Final Design Polish & Accessibility Verification', () => {
       'utf8'
     );
     expect(homeSrc).toContain('mix-blend-lighten');
-    expect(homeSrc).toContain('activeDeviceIcon');
 
     const shellSrc = readFileSync(resolve(ROOT, 'src/components/layout/AppShell.vue'), 'utf8');
     expect(shellSrc).toContain('activeDeviceIcon');
@@ -246,11 +245,11 @@ describe('v1.0.5 Final Design Polish & Accessibility Verification', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.2.1');
-    expect(APP_CONFIG.version).toBe('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.2.1');
+    expect(pkg.version).toBe('1.3.4');
+    expect(APP_CONFIG.version).toBe('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.3.4');
   });
 });

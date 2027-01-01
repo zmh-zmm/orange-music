@@ -97,6 +97,8 @@ function handleRadioKeydown(e: KeyboardEvent, idx: number): void {
   >
     <!-- 弹簧滑动胶囊 -->
     <div
+      data-testid="segment-thumb"
+      :data-active-index="activeIndex"
       class="pointer-events-none absolute top-1 bottom-1 left-1 rounded-[10px] transition-transform"
       :style="{
         ...thumbStyle,
@@ -117,8 +119,8 @@ function handleRadioKeydown(e: KeyboardEvent, idx: number): void {
       class="relative z-10 flex items-center justify-center gap-1 rounded-[10px] transition-colors press-feedback whitespace-nowrap truncate px-2 focus-ring"
       :class="[
         size === 'sm'
-          ? 'min-h-[32px] text-xs md:min-h-[2.15rem] md:text-[0.875rem]'
-          : 'min-h-[38px] text-[13px] lg:min-h-[44px] lg:text-[15px]',
+          ? 'min-h-[38px] text-xs md:min-h-[2.15rem] md:text-[0.875rem]'
+          : 'min-h-[44px] text-[13px] lg:min-h-[44px] lg:text-[15px]',
         modelValue === opt.value ? 'font-semibold' : 'font-medium',
       ]"
       :style="{

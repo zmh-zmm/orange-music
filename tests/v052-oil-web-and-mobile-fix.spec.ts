@@ -39,9 +39,9 @@ describe('v0.5.2 手机版封面边界去尾卡修复 & Oil 风格居中杂志�
     );
 
     expect(shellSource).not.toContain('w-[228px]');
-    expect(shellSource).not.toContain('<aside');
+    expect(shellSource).toContain('mobile-landscape-rail');
     expect(shellSource).toContain('editorial-grid-canvas');
-    expect(shellSource).toMatch(/h-\[(?:52px|64px|3\.5rem)\]/);
+    expect(shellSource).toMatch(/h-\[(?:52px|64px|3\.5rem|3\.375rem)\]/);
   });
 
   it('3. computeReadingProgressPercent 在顶/中/底/越界与不可滚动状态下返回精确两位字符串', () => {
@@ -56,17 +56,15 @@ describe('v0.5.2 手机版封面边界去尾卡修复 & Oil 风格居中杂志�
     expect(computeReadingProgressPercent(0, 900, 900)).toBe('00');
   });
 
-  it('4. 桌面杂志首页 5-Tab 映射水印 01–05 与精选展示关联 ID / 路由全部合法', () => {
+  it('4. 桌面杂志首页 3-Mode 映射水印 01–03 与精选展示关联 ID / 路由全部合法', () => {
     expect(EDITORIAL_HOME_TABS.map((t) => t.labelZh)).toEqual([
       '精选',
       '曲馆',
       '课程',
-      '琴房',
-      '档案',
     ]);
     expect(
       EDITORIAL_HOME_TABS.map((t) => resolveEditorialTabWatermark(t.id))
-    ).toEqual(['01', '02', '03', '04', '05']);
+    ).toEqual(['01', '02', '03']);
 
     const dummy = { template: '<div />' };
     const validPaths = new Set(

@@ -158,18 +158,15 @@ describe('v0.9.3 Motion, Warm Overlays, Elegant Empty States & Design Tokens', (
     expect(latestText).toContain('暂无');
     wrapper.unmount();
 
-    // 桌面首页档案 Tab 同样不含 "--" 并显示空态引导
-    await router.push('/');
+    // 访问 /?tab=archive 重定向至真实 /archive 档案页
+    await router.push('/?tab=archive');
+    await flushPromises();
     const homeWrapper = mount(DesktopEditorialHome, {
       props: { isDraggingFiles: false, highlightImport: false, importedSeq: 0 },
       global: { plugins: [pinia, router] },
     });
     await flushPromises();
-    const tabs = homeWrapper.findAll('button.editorial-tab-btn[role="tab"]');
-    await tabs[4].trigger('click');
-    await flushPromises();
-    expect(homeWrapper.find('[data-testid="editorial-archive-radar-empty"]').exists()).toBe(true);
-    expect(homeWrapper.get('[data-testid="editorial-archive-best-chip"]').text()).not.toContain('--');
+    expect(router.currentRoute.value.path).toBe('/archive');
     homeWrapper.unmount();
   });
 

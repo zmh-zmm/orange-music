@@ -47,6 +47,7 @@ export function buildAppRoutes(components: AppRouteComponents): RouteRecordRaw[]
   return [
     { path: '/', name: 'library', component: components.library },
     { path: '/library', redirect: (to) => ({ path: '/', query: to.query }) },
+    { path: '/studio', redirect: '/instrument' },
     { path: '/practice', name: 'practice', component: components.practice },
     { path: '/instrument', name: 'instrument', component: components.instrument },
     { path: '/archive', name: 'archive', component: components.archive },

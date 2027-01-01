@@ -41,6 +41,7 @@ interface Props {
   isRotated?: boolean;
   loading?: boolean;
   canSeek?: boolean;
+  practiceCompleted?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -60,6 +61,7 @@ const props = withDefaults(defineProps<Props>(), {
   isRotated: false,
   loading: false,
   canSeek: false,
+  practiceCompleted: false,
 });
 
 const emit = defineEmits<{
@@ -131,6 +133,9 @@ const visibleMeasures = computed<JianpuMeasure[]>(() => {
 const scaleStyle = computed(() => {
   const factor = Math.max(0.85, Math.min(1.25, props.zoom));
   const vw = uiStore.viewportWidth;
+  const ch = containerHeightPx.value;
+  const measureCount = visibleMeasures.value.length;
+
   let basePx =
     vw >= 1680
       ? 21
@@ -139,9 +144,18 @@ const scaleStyle = computed(() => {
         : vw >= 768 && !uiStore.isCompactLandscape
           ? 17
           : 15;
+
+  // 光学谱架宽屏纵向补偿：当真实容器高度充裕 (>= 380px) 时按屏幕宽度与小节数舒适放大简谱
+  if (!props.isExpanded && ch >= 380 && vw >= 1024) {
+    const heightBoost = Math.min(4, Math.floor((ch - 380) / 80));
+    const desktopScaleBase = vw >= 1680 ? 23 : vw >= 1280 ? 21 : 19;
+    const shortScoreBonus = measureCount > 0 && measureCount <= 12 ? 3 : measureCount <= 20 ? 1 : 0;
+    basePx = Math.min(28, desktopScaleBase + heightBoost + shortScoreBonus);
+  }
+
   // 常规多行视奏下，若容器可用高度较紧凑，温和收窄字号确保同时完整展示 ≥2 行简谱
-  if (!props.isExpanded && containerHeightPx.value > 0 && containerHeightPx.value < 310) {
-    const heightCap = containerHeightPx.value < 230 ? 13 : containerHeightPx.value < 270 ? 15 : 18;
+  if (!props.isExpanded && ch > 0 && ch < 310) {
+    const heightCap = ch < 230 ? 13 : ch < 270 ? 15 : 18;
     basePx = Math.min(basePx, heightCap);
   }
   return {
@@ -515,12 +529,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="relative flex-1 min-h-0 flex flex-col overflow-hidden"
-    :class="isExpanded ? 'rounded-[16px]' : 'rounded-[20px]'"
+    class="relative flex-1 min-h-0 flex flex-col overflow-hidden border rounded-xl"
     :style="{
-      backgroundColor: 'var(--paper-bg)',
-      boxShadow: 'var(--shadow-card)',
-      border: '1px solid var(--paper-border)',
+      backgroundColor: 'var(--surface-score-paper)',
+      borderColor: 'var(--rule-editorial)',
       color: '#1C1917',
     }"
   >
@@ -529,7 +541,7 @@ onBeforeUnmount(() => {
       class="flex items-center justify-between gap-1.5 border-b text-[12px] md:text-[0.8125rem] select-none shrink-0 flex-nowrap min-h-[42px] md:min-h-[2.35rem] px-2.5 py-1 md:py-0.5 lg:px-3.5"
       :style="{
         backgroundColor: 'var(--paper-header)',
-        borderColor: 'var(--paper-border)',
+        borderColor: 'var(--rule-editorial)',
       }"
     >
       <div class="flex items-center flex-nowrap gap-1 lg:gap-1.5 min-w-0 overflow-hidden">
@@ -718,8 +730,8 @@ onBeforeUnmount(() => {
           isExpanded
             ? 'flex flex-nowrap items-stretch gap-1 lg:gap-2 min-w-max pr-10'
             : centerRegularVertically
-              ? 'flex flex-wrap items-stretch gap-y-3 lg:gap-y-4 gap-x-1.5 lg:gap-x-3 my-auto'
-              : 'flex flex-wrap items-stretch gap-y-3 lg:gap-y-4 gap-x-1.5 lg:gap-x-3'
+              ? 'flex flex-wrap items-stretch gap-y-4 lg:gap-y-5 gap-x-2 lg:gap-x-3.5 my-auto'
+              : 'flex flex-wrap items-stretch gap-y-4 lg:gap-y-5 gap-x-2 lg:gap-x-3.5'
         "
         :style="scaleStyle"
       >
@@ -761,10 +773,10 @@ onBeforeUnmount(() => {
             <div
               v-for="(col, colIdx) in measure.columns"
               :key="`${measure.measureNumber}-${col.stepIndex}-${colIdx}`"
-              :data-active-step="col.stepIndex === currentStepIndex ? 'true' : undefined"
+              :data-active-step="!practiceCompleted && col.stepIndex === currentStepIndex ? 'true' : undefined"
               class="flex flex-col justify-between items-center px-1 py-0.5 rounded-lg transition-colors min-w-[20px]"
               :class="
-                col.stepIndex === currentStepIndex
+                !practiceCompleted && col.stepIndex === currentStepIndex
                   ? 'bg-[#C2410C]/14 ring-1 ring-[#C2410C]/45'
                   : ''
               "
@@ -954,7 +966,7 @@ onBeforeUnmount(() => {
       :class="isExpanded ? 'h-7 md:h-[1.85rem]' : 'h-8 md:h-[2rem]'"
       :style="{
         backgroundColor: 'var(--paper-header)',
-        borderColor: 'var(--paper-border)',
+        borderColor: 'var(--rule-editorial)',
       }"
     >
       <span class="text-[12px] lg:text-[13px] font-semibold text-stone-700 tabular-nums shrink-0">

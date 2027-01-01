@@ -236,6 +236,7 @@ export const useSessionStore = defineStore('session', () => {
           // 练习非循环模式完成后保持完成反馈并显示进入测评引导
           isSessionActive.value = false;
           practiceCompleted.value = true;
+          expectedNextNotes.value = [];
           stopPracticeTempoLoop();
           engineRuntime.metronome.stop();
           deviceStore.stopMockPlayback();
@@ -256,7 +257,8 @@ export const useSessionStore = defineStore('session', () => {
     totalSteps.value = snap.totalSteps;
     currentMeasureNumber.value = snap.currentMeasureNumber;
     progressRatio.value = snap.progressRatio;
-    expectedNextNotes.value = snap.expectedNextNotes;
+    expectedNextNotes.value =
+      practiceCompleted.value || snap.completed ? [] : snap.expectedNextNotes;
     noteJudgments.value = snap.noteJudgments;
     judgmentVersion.value = snap.judgmentVersion;
     judgmentResetSeq.value = snap.judgmentResetSeq;

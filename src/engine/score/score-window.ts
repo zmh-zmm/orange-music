@@ -152,14 +152,16 @@ export function computeScoreRenderWindow(input: ScoreWindowInput): ScoreRenderWi
 /**
  * 桌面与移动端五线谱自适应缩放计算（纯 TS，零 DOM 依赖）
  * - 单行横屏大谱架按可视高度优先保证双谱表完整入镜
- * - 桌面常规模式按容器宽度分段放宽（820~1150 -> 0.94~1.02，1150~1500 -> 1.08~1.18，
- *   1500~2000 -> 1.20~1.28，>2000 -> 1.32~1.38），并钳制在 [0.55, 1.85]
+ * - 桌面常规模式按容器宽度、容器高度与当前可见小节数协同放大：
+ *   - 宽屏且容器高度充足（>= 460px）释放更高阅读尺度，消除大屏上下大片空白
+ *   - 少小节短曲（<= 12 小节）额外舒适放大，再由 computeTwoSystemFitZoom 兜底保障双系统同屏
  */
 export function computeStaffZoom(
   containerWidth: number,
   containerHeight: number,
   singleLine: boolean,
-  userZoom = 1.0
+  userZoom = 1.0,
+  visibleMeasuresCount?: number
 ): number {
   const userFactor = clamp(userZoom, 0.75, 1.4);
   if (singleLine) {
@@ -181,19 +183,36 @@ export function computeStaffZoom(
   } else if (containerWidth < 540) {
     baseZoom = clamp(containerWidth / 545, 0.62, 0.76);
   } else if (containerWidth < 820) {
-    baseZoom = 0.86;
+    baseZoom = 0.88;
   } else if (containerWidth < 1150) {
     const t = (containerWidth - 820) / 330;
     baseZoom = 0.94 + t * 0.08;
   } else if (containerWidth < 1500) {
     const t = (containerWidth - 1150) / 350;
-    baseZoom = 1.08 + t * 0.1;
+    baseZoom = 1.12 + t * 0.14;
   } else if (containerWidth < 2000) {
     const t = (containerWidth - 1500) / 500;
-    baseZoom = 1.2 + t * 0.08;
+    baseZoom = 1.26 + t * 0.14;
   } else {
     const t = clamp((containerWidth - 2000) / 600, 0, 1);
-    baseZoom = 1.32 + t * 0.06;
+    baseZoom = 1.4 + t * 0.08;
+  }
+
+  // 光学谱架宽屏纵向补偿：containerWidth >= 1200 && containerHeight >= 460 时释放垂直尺度
+  if (containerWidth >= 1200 && containerHeight >= 460) {
+    const heightRatio = clamp((containerHeight - 460) / 360, 0, 1);
+    baseZoom += 0.08 + heightRatio * 0.12;
+  }
+
+  // 少小节曲目（如 <= 12 小节）且可用高度充足时进一步舒展谱面（仍受 computeTwoSystemFitZoom 制约）
+  if (
+    typeof visibleMeasuresCount === 'number' &&
+    visibleMeasuresCount > 0 &&
+    visibleMeasuresCount <= 12 &&
+    containerWidth >= 900 &&
+    containerHeight >= 420
+  ) {
+    baseZoom += visibleMeasuresCount <= 8 ? 0.14 : 0.08;
   }
 
   return Number(clamp(baseZoom * userFactor, 0.55, 1.85).toFixed(2));

@@ -4,18 +4,15 @@ export interface KeyboardDriverCallbacks {
   onNoteEvent: (ev: NoteEvent) => void;
   onControlChange: (ev: ControlChangeEvent) => void;
   onOctaveShiftChange?: (shift: number) => void;
+  onLeftOctaveShiftChange?: (shift: number) => void;
 }
 
 /**
  * 电脑物理键盘映射表（两排白键+黑键布局，默认基准 C4 = 60）
- * 下排（低音组 C3/C4 起）：A S D F G H J K L ; + 黑键 W E T Y U O P
- * 上排（高一八度与跨组扩展）：Z/X 用于移八度，同时支持数字键区/两排全音阶
- * 为保证手型顺畅且严格覆盖连续音域，采用经典钢琴 DAW 双排映射：
- * - 下排白键：A(0:C) S(2:D) D(4:E) F(5:F) G(7:G) H(9:A) J(11:B) K(12:C+1) L(14:D+1) ;(16:E+1) '(17:F+1)
- * - 上排黑键：W(1:C#) E(3:D#) T(6:F#) Y(8:G#) U(10:A#) O(13:C#+1) P(15:D#+1)
- * - 低左手区扩展：Q(-1:B-1) 1(-3:A-1) 2(-5:G-1) 3(-7:F-1) 4(-8:E-1) 5(-10:D-1) 6(-12:C-1) -> 改用直观的数字/字母左手扩展：
- *   为了方便单双手试弹，我们在 C4(60) 基础上提供 C4..F5 (18键) 覆盖主流旋律，
- *   并支持 Z / X 一键上下移八度 (-2 .. +2)，空格键触发 CC64 延音踏板！
+ * - 右手主音区白键：A(0:C) S(2:D) D(4:E) F(5:F) G(7:G) H(9:A) J(11:B) K(12:C+1) L(14:D+1) ;(16:E+1) '(17:F+1)
+ * - 右手主音区黑键：W(1:C#) E(3:D#) T(6:F#) Y(8:G#) U(10:A#) O(13:C#+1) P(15:D#+1)
+ * - 左手低音数字行：1–7 对应 C3..B3，8/9/0 对应低音黑键 C#3/F#3/G#3
+ * - 整体移八度：Z / X (-2 .. +2)；左手低音独立移八度：[ / ] (-2 .. +1)；空格键 CC64 延音踏板
  */
 const KEY_SEMITONE_MAP: Record<string, number> = {
   // 主音区白键（默认 C4 = 60 起）
@@ -40,7 +37,7 @@ const KEY_SEMITONE_MAP: Record<string, number> = {
   KeyO: 13, // C#5
   KeyP: 15, // D#5
 
-  // 低八度辅助白键（数字行 1-7 对应 C3..B3，方便无需切换八度直接双手简单和弦）
+  // 左手低音区数字行（默认 C3..B3，支持 [ / ] 独立偏移）
   Digit1: -12, // C3
   Digit2: -10, // D3
   Digit3: -8,  // E3
@@ -48,44 +45,73 @@ const KEY_SEMITONE_MAP: Record<string, number> = {
   Digit5: -5,  // G3
   Digit6: -3,  // A3
   Digit7: -1,  // B3
-  Digit8: -11, // C#3 (Shiftless fallback on 8/9/0)
+  Digit8: -11, // C#3
   Digit9: -6,  // F#3
   Digit0: -4,  // G#3
 };
 
-export function getKeyboardKeyHint(midi: number, octaveShift = 0): string | null {
-  const baseMidi = 60 + octaveShift * 12;
-  const offset = midi - baseMidi;
-  const codeToLabel: Record<string, string> = {
-    KeyA: 'A',
-    KeyS: 'S',
-    KeyD: 'D',
-    KeyF: 'F',
-    KeyG: 'G',
-    KeyH: 'H',
-    KeyJ: 'J',
-    KeyK: 'K',
-    KeyL: 'L',
-    Semicolon: ';',
-    Quote: "'",
-    KeyW: 'W',
-    KeyE: 'E',
-    KeyT: 'T',
-    KeyY: 'Y',
-    KeyU: 'U',
-    KeyO: 'O',
-    KeyP: 'P',
-    Digit1: '1',
-    Digit2: '2',
-    Digit3: '3',
-    Digit4: '4',
-    Digit5: '5',
-    Digit6: '6',
-    Digit7: '7',
-  };
+const LEFT_DIGIT_CODES = new Set<string>([
+  'Digit1',
+  'Digit2',
+  'Digit3',
+  'Digit4',
+  'Digit5',
+  'Digit6',
+  'Digit7',
+  'Digit8',
+  'Digit9',
+  'Digit0',
+]);
+
+const CODE_TO_LABEL: Record<string, string> = {
+  KeyA: 'A',
+  KeyS: 'S',
+  KeyD: 'D',
+  KeyF: 'F',
+  KeyG: 'G',
+  KeyH: 'H',
+  KeyJ: 'J',
+  KeyK: 'K',
+  KeyL: 'L',
+  Semicolon: ';',
+  Quote: "'",
+  KeyW: 'W',
+  KeyE: 'E',
+  KeyT: 'T',
+  KeyY: 'Y',
+  KeyU: 'U',
+  KeyO: 'O',
+  KeyP: 'P',
+  Digit1: '1',
+  Digit2: '2',
+  Digit3: '3',
+  Digit4: '4',
+  Digit5: '5',
+  Digit6: '6',
+  Digit7: '7',
+  Digit8: '8',
+  Digit9: '9',
+  Digit0: '0',
+};
+
+export function getKeyboardKeyHint(
+  midi: number,
+  octaveShift = 0,
+  leftOctaveShift = 0
+): string | null {
+  const rhBaseMidi = 60 + octaveShift * 12;
+  const rhOffset = midi - rhBaseMidi;
   for (const [code, semi] of Object.entries(KEY_SEMITONE_MAP)) {
-    if (semi === offset && codeToLabel[code]) {
-      return codeToLabel[code];
+    if (!LEFT_DIGIT_CODES.has(code) && semi === rhOffset && CODE_TO_LABEL[code]) {
+      return CODE_TO_LABEL[code];
+    }
+  }
+
+  const lhBaseMidi = 60 + (octaveShift + leftOctaveShift) * 12;
+  const lhOffset = midi - lhBaseMidi;
+  for (const [code, semi] of Object.entries(KEY_SEMITONE_MAP)) {
+    if (LEFT_DIGIT_CODES.has(code) && semi === lhOffset && CODE_TO_LABEL[code]) {
+      return CODE_TO_LABEL[code];
     }
   }
   return null;
@@ -93,21 +119,27 @@ export function getKeyboardKeyHint(midi: number, octaveShift = 0): string | null
 
 /**
  * 电脑物理键盘演奏驱动
- * 两排键盘覆盖音域 + 数字行左手低音 + Z/X 移八度 + 空格延音踏板
+ * 两排键盘覆盖音域 + 数字行左手低音（支持 [ / ] 独立移八度） + Z/X 整体移八度 + 空格延音踏板
  */
 export class KeyboardPianoDriver {
   private callbacks: KeyboardDriverCallbacks;
   private enabled = false;
   private octaveShift = 0;
+  private leftOctaveShift = 0;
   private activeKeyToMidi = new Map<string, number>();
   private sustainDown = false;
   private keyDownListener: (e: KeyboardEvent) => void;
   private keyUpListener: (e: KeyboardEvent) => void;
   private blurListener: () => void;
 
-  constructor(callbacks: KeyboardDriverCallbacks, initialOctaveShift = 0) {
+  constructor(
+    callbacks: KeyboardDriverCallbacks,
+    initialOctaveShift = 0,
+    initialLeftOctaveShift = 0
+  ) {
     this.callbacks = callbacks;
     this.octaveShift = Math.max(-2, Math.min(2, initialOctaveShift));
+    this.leftOctaveShift = Math.max(-2, Math.min(1, initialLeftOctaveShift));
     this.keyDownListener = (e) => this.handleKeyDown(e);
     this.keyUpListener = (e) => this.handleKeyUp(e);
     this.blurListener = () => this.releaseAll();
@@ -123,6 +155,19 @@ export class KeyboardPianoDriver {
       this.releaseAll();
       this.octaveShift = clamped;
       this.callbacks.onOctaveShiftChange?.(clamped);
+    }
+  }
+
+  getLeftOctaveShift(): number {
+    return this.leftOctaveShift;
+  }
+
+  setLeftOctaveShift(shift: number): void {
+    const clamped = Math.max(-2, Math.min(1, shift));
+    if (clamped !== this.leftOctaveShift) {
+      this.releaseAll();
+      this.leftOctaveShift = clamped;
+      this.callbacks.onLeftOctaveShiftChange?.(clamped);
     }
   }
 
@@ -204,6 +249,16 @@ export class KeyboardPianoDriver {
       this.setOctaveShift(this.octaveShift + 1);
       return;
     }
+    if (e.code === 'BracketLeft') {
+      e.preventDefault();
+      this.setLeftOctaveShift(this.leftOctaveShift - 1);
+      return;
+    }
+    if (e.code === 'BracketRight') {
+      e.preventDefault();
+      this.setLeftOctaveShift(this.leftOctaveShift + 1);
+      return;
+    }
     if (e.code === 'Space') {
       e.preventDefault();
       if (!this.sustainDown) {
@@ -222,7 +277,10 @@ export class KeyboardPianoDriver {
     if (semitone === undefined) return;
     e.preventDefault();
 
-    const midi = 60 + this.octaveShift * 12 + semitone;
+    const effOctave = LEFT_DIGIT_CODES.has(e.code)
+      ? this.octaveShift + this.leftOctaveShift
+      : this.octaveShift;
+    const midi = 60 + effOctave * 12 + semitone;
     if (midi < 21 || midi > 108) return;
     if (this.activeKeyToMidi.has(e.code)) return;
 

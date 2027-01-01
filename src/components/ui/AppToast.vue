@@ -20,15 +20,15 @@ const toneAccent = computed(() => {
   return 'text-[#FF8A57]';
 });
 
-const placement = computed<'desktop-top-right' | 'stand-top' | 'mobile-bottom'>(() => {
-  if (uiStore.isWebStudioLayout) return 'desktop-top-right';
+const placement = computed<'desktop-bottom-right' | 'stand-top' | 'mobile-bottom'>(() => {
+  if (uiStore.isWebStudioLayout) return 'desktop-bottom-right';
   if (uiStore.musicStandExpanded || uiStore.isCompactLandscape) return 'stand-top';
   return 'mobile-bottom';
 });
 
 const wrapperStyle = computed((): Record<string, string> => {
-  if (placement.value === 'desktop-top-right') {
-    return { top: '4.25rem', right: '1.5rem', left: '1.5rem' };
+  if (placement.value === 'desktop-bottom-right') {
+    return { bottom: '1.25rem', right: '1.5rem', left: '1.5rem' };
   }
   if (placement.value === 'stand-top') {
     return { top: '52px', left: '16px', right: '16px' };
@@ -43,7 +43,7 @@ const wrapperStyle = computed((): Record<string, string> => {
 
 <template>
   <Teleport defer to="#phone-overlay-host">
-    <Transition :name="placement === 'mobile-bottom' ? 'toast-pop-up' : 'toast-pop-down'">
+    <Transition :name="placement === 'stand-top' ? 'toast-pop-down' : 'toast-pop-up'">
       <div
         v-if="uiStore.currentToast"
         :key="uiStore.currentToast.id"
@@ -52,7 +52,7 @@ const wrapperStyle = computed((): Record<string, string> => {
         role="status"
         aria-live="polite"
         class="pointer-events-none absolute z-[60] flex"
-        :class="placement === 'desktop-top-right' ? 'justify-end' : 'justify-center'"
+        :class="placement === 'desktop-bottom-right' ? 'justify-end' : 'justify-center'"
         :style="wrapperStyle"
       >
         <div

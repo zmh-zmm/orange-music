@@ -16,7 +16,9 @@ interface Props {
     judgment: 'correct' | 'wrong';
     timestampMs: number;
   } | null;
-  rangeMode?: '37' | '88';
+  rangeMode?: '37' | '88' | 'adaptive';
+  adaptiveBounds?: { minMidi: number; maxMidi: number } | null;
+  allowRangeToggle?: boolean;
   isExpanded?: boolean;
   enableLowKeyShortcuts?: boolean;
   idlePromptActive?: boolean;
@@ -31,10 +33,12 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   rangeMode: '37',
+  adaptiveBounds: null,
+  allowRangeToggle: false,
   isExpanded: false,
   enableLowKeyShortcuts: true,
   idlePromptActive: false,
-  showBlackKeyLabels: false,
+  showBlackKeyLabels: true,
   collapsible: false,
   studioMode: false,
   splitEnabled: false,
@@ -44,6 +48,7 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   (e: 'hide'): void;
   (e: 'viewport-change', payload: { startRatio: number; endRatio: number }): void;
+  (e: 'update:rangeMode', mode: 'adaptive' | '88'): void;
 }>();
 
 const msg = useMessages();
@@ -57,19 +62,23 @@ const pressedMidisSet = new Set<number>();
 const activePointers = new Map<number, number>();
 const recentFeedbackMap = new Map<
   number,
-  { judgment: 'correct' | 'wrong'; expiresAt: number }
+  { judgment: 'correct' | 'wrong'; seq: number; timerId: number }
 >();
 
+let feedbackSeqCounter = 0;
 let busUnsub: (() => void) | null = null;
 let viewportResizeObserver: ResizeObserver | null = null;
-const feedbackTimers = new Set<number>();
 let lastViewportStart = -1;
 let lastViewportEnd = -1;
+
+const isFullWidthStretch = computed(
+  () => props.rangeMode === '88' || props.rangeMode === 'adaptive'
+);
 
 function emitViewportRatio(force = false): void {
   const track = scrollTrackRef.value;
   if (!track) return;
-  if (props.rangeMode === '88') {
+  if (isFullWidthStretch.value) {
     if (!force && lastViewportStart === 0 && lastViewportEnd === 1) return;
     lastViewportStart = 0;
     lastViewportEnd = 1;
@@ -151,9 +160,24 @@ const range37Bounds = computed(() => {
   return { minMidi, maxMidi: minMidi + 36 };
 });
 
+const activeBounds = computed(() => {
+  if (props.rangeMode === '88') {
+    return { minMidi: 21, maxMidi: 108 };
+  }
+  if (props.rangeMode === 'adaptive') {
+    if (props.adaptiveBounds) {
+      const minMidi = Math.max(21, Math.min(96, Math.round(props.adaptiveBounds.minMidi)));
+      const maxMidi = Math.max(minMidi + 11, Math.min(108, Math.round(props.adaptiveBounds.maxMidi)));
+      return { minMidi, maxMidi };
+    }
+    return { minMidi: 48, maxMidi: 84 };
+  }
+  return range37Bounds.value;
+});
+
 const activeRange = computed(() => {
   if (props.rangeMode === '88') return range88;
-  const { minMidi, maxMidi } = range37Bounds.value;
+  const { minMidi, maxMidi } = activeBounds.value;
   if (minMidi === 48 && maxMidi === 84) return range37;
   return buildKeyRange(minMidi, maxMidi);
 });
@@ -175,10 +199,11 @@ const expectedHandMap = computed(() => {
 
 const outOfRangeChip = computed<{ zone: 'low' | 'high'; pitch: string } | null>(() => {
   if (props.rangeMode === '88') return null;
+  const { minMidi, maxMidi } = activeBounds.value;
   if (props.mode === 'practice') {
     for (const n of props.expectedNextNotes) {
-      if (n.midi < 48) return { zone: 'low', pitch: n.pitchName };
-      if (n.midi > 84) return { zone: 'high', pitch: n.pitchName };
+      if (n.midi < minMidi) return { zone: 'low', pitch: n.pitchName };
+      if (n.midi > maxMidi) return { zone: 'high', pitch: n.pitchName };
     }
   }
   if (
@@ -186,20 +211,74 @@ const outOfRangeChip = computed<{ zone: 'low' | 'high'; pitch: string } | null>(
     performance.now() - props.lastFeedback.timestampMs < 900
   ) {
     const m = props.lastFeedback.midi;
-    if (m < 48) return { zone: 'low', pitch: midiToPitchName(m) };
-    if (m > 84) return { zone: 'high', pitch: midiToPitchName(m) };
+    if (m < minMidi) return { zone: 'low', pitch: midiToPitchName(m) };
+    if (m > maxMidi) return { zone: 'high', pitch: midiToPitchName(m) };
   }
   return null;
 });
 
-function getActiveFeedback(midi: number): 'correct' | 'wrong' | null {
-  const fb = recentFeedbackMap.get(midi);
-  if (!fb) return null;
-  if (fb.expiresAt <= performance.now()) {
-    recentFeedbackMap.delete(midi);
+const showPcKeycaps = computed(
+  () =>
+    props.isExpanded &&
+    deviceStore.keyboardEnabled &&
+    !uiStore.isCoarseTouchDevice &&
+    !deviceStore.hasAnyPianoConnected
+);
+
+function getPcKeycap(midi: number): string | null {
+  return getKeyboardKeyHint(
+    midi,
+    deviceStore.keyboardOctaveShift,
+    deviceStore.leftOctaveShift
+  );
+}
+
+function getUnmappedGuide(midi: number): string | null {
+  if (
+    props.studioMode ||
+    props.mode !== 'practice' ||
+    !deviceStore.keyboardEnabled ||
+    deviceStore.hasAnyPianoConnected ||
+    uiStore.isCoarseTouchDevice
+  ) {
     return null;
   }
-  return fb.judgment;
+  const hand = expectedHandMap.value.get(midi);
+  if (!hand) return null;
+  if (getPcKeycap(midi)) return null;
+
+  const lhBaseC3 = 48 + (deviceStore.keyboardOctaveShift + deviceStore.leftOctaveShift) * 12;
+  const lhTopB3 = lhBaseC3 + 11;
+  const rhBaseC4 = 60 + deviceStore.keyboardOctaveShift * 12;
+  const rhTopF5 = rhBaseC4 + 17;
+
+  if (midi < lhBaseC3) {
+    return deviceStore.leftOctaveShift > -2
+      ? msg.practice.keyGuidePressLeftBracket
+      : msg.practice.keyGuidePressZ;
+  }
+  if (hand === 'left' && midi > lhTopB3 && deviceStore.leftOctaveShift < 1) {
+    return msg.practice.keyGuidePressRightBracket;
+  }
+  if (midi < rhBaseC4) {
+    return deviceStore.leftOctaveShift > -2 && hand === 'left'
+      ? msg.practice.keyGuidePressLeftBracket
+      : msg.practice.keyGuidePressZ;
+  }
+  if (midi > rhTopF5) {
+    return msg.practice.keyGuidePressX;
+  }
+  return null;
+}
+
+const lhOctaveDisplayLabel = computed(() => {
+  const lhC = 3 + deviceStore.keyboardOctaveShift + deviceStore.leftOctaveShift;
+  return `C${lhC}–B${lhC}`;
+});
+
+function getActiveFeedback(midi: number): 'correct' | 'wrong' | null {
+  const fb = recentFeedbackMap.get(midi);
+  return fb ? fb.judgment : null;
 }
 
 function getWhiteKeyStyle(midi: number): string {
@@ -275,7 +354,7 @@ function getBlackWidthCss(): string {
 }
 
 function getMidiCenterPx(midi: number): number {
-  const { minMidi, maxMidi } = range37Bounds.value;
+  const { minMidi, maxMidi } = activeBounds.value;
   const clamped = Math.max(minMidi, Math.min(maxMidi, midi));
   const totalPx = totalWhites.value * whiteKeyPx.value;
   const ratio = (clamped - minMidi) / Math.max(1, maxMidi - minMidi);
@@ -287,7 +366,7 @@ function getMidiCenterPx(midi: number): number {
  */
 function ensureMidisVisible(midis: number[]): void {
   const track = scrollTrackRef.value;
-  if (!track || props.rangeMode === '88' || midis.length === 0) return;
+  if (!track || isFullWidthStretch.value || midis.length === 0) return;
 
   const totalPx = totalWhites.value * whiteKeyPx.value;
   const viewWidth = track.clientWidth;
@@ -318,22 +397,32 @@ function ensureMidisVisible(midis: number[]): void {
   emitViewportRatio();
 }
 
-function recordVisualFeedback(midi: number, judgment: 'correct' | 'wrong'): void {
-  recentFeedbackMap.set(midi, {
-    judgment,
-    expiresAt: performance.now() + 420,
-  });
-  pressedNotesVersion.value += 1;
-
-  const tid = window.setTimeout(() => {
-    feedbackTimers.delete(tid);
-    const cur = recentFeedbackMap.get(midi);
-    if (cur && cur.expiresAt <= performance.now()) {
-      recentFeedbackMap.delete(midi);
-    }
+function clearAllVisualFeedback(): void {
+  for (const entry of recentFeedbackMap.values()) {
+    window.clearTimeout(entry.timerId);
+  }
+  if (recentFeedbackMap.size > 0) {
+    recentFeedbackMap.clear();
     pressedNotesVersion.value += 1;
-  }, 440);
-  feedbackTimers.add(tid);
+  }
+}
+
+function recordVisualFeedback(midi: number, judgment: 'correct' | 'wrong'): void {
+  const existing = recentFeedbackMap.get(midi);
+  if (existing) {
+    window.clearTimeout(existing.timerId);
+  }
+  const seq = ++feedbackSeqCounter;
+  const timerId = window.setTimeout(() => {
+    const cur = recentFeedbackMap.get(midi);
+    if (cur && cur.seq === seq) {
+      recentFeedbackMap.delete(midi);
+      pressedNotesVersion.value += 1;
+    }
+  }, 400);
+
+  recentFeedbackMap.set(midi, { judgment, seq, timerId });
+  pressedNotesVersion.value += 1;
 }
 
 watch(
@@ -349,7 +438,10 @@ watch(
 watch(
   () => props.lastFeedback,
   (fb) => {
-    if (!fb) return;
+    if (!fb) {
+      clearAllVisualFeedback();
+      return;
+    }
     recordVisualFeedback(fb.midi, fb.judgment);
     if (props.mode === 'assessment') {
       ensureMidisVisible([fb.midi]);
@@ -385,11 +477,18 @@ function releaseHeldVirtualKeys(): void {
 }
 
 watch(
-  [range37Bounds, () => props.rangeMode],
+  [activeBounds, () => props.rangeMode],
   () => {
     releaseHeldVirtualKeys();
   },
   { flush: 'sync' }
+);
+
+watch(
+  () => props.mode,
+  () => {
+    clearAllVisualFeedback();
+  }
 );
 
 watch(
@@ -444,6 +543,9 @@ const showTopLegendBar = computed(() => {
 });
 
 const keyTrackHeightClass = computed(() => {
+  if (uiStore.isCompactLandscape) {
+    return 'h-[76px]';
+  }
   if (props.isExpanded && uiStore.isCompactStandViewport) {
     return 'h-[78px]';
   }
@@ -461,29 +563,26 @@ onBeforeUnmount(() => {
   busUnsub?.();
   viewportResizeObserver?.disconnect();
   viewportResizeObserver = null;
-  for (const tid of feedbackTimers) {
-    window.clearTimeout(tid);
-  }
-  feedbackTimers.clear();
+  clearAllVisualFeedback();
 });
 </script>
 
 <template>
   <div
-    class="piano-card w-full select-none shrink-0"
-    :class="isExpanded || !showTopLegendBar ? 'p-1.5 sm:p-2' : 'p-2.5'"
+    class="editorial-desk-panel w-full select-none shrink-0"
+    :class="isExpanded || !showTopLegendBar ? 'p-1.5 sm:p-2' : 'p-2'"
   >
-    <!-- 键盘顶栏图例与超范围音高提示 -->
+    <!-- 键盘顶栏图例、左手独立移八度微调与音域开关 -->
     <div
       v-if="showTopLegendBar"
       class="flex flex-wrap items-center justify-between gap-1.5 px-1 text-[12px] md:text-[0.8125rem]"
-      :class="isExpanded || uiStore.isWebStudioLayout ? 'pb-1' : 'pb-1.5'"
+      :class="isExpanded || uiStore.isWebStudioLayout ? 'pb-1.5' : 'pb-1.5'"
     >
       <div class="flex items-center gap-3 text-[var(--text-body)] font-medium">
         <template v-if="studioMode">
           <template v-if="splitEnabled">
             <span class="inline-flex items-center gap-1.5">
-              <span class="w-2.5 h-2.5 rounded-sm bg-[#355C7D]" />{{ msg.instrument.splitLegendLeft }}
+              <span class="w-2.5 h-2.5 rounded-sm bg-[#2563EB]" />{{ msg.instrument.splitLegendLeft }}
             </span>
             <span class="inline-flex items-center gap-1.5">
               <span class="w-2.5 h-2.5 rounded-sm bg-[#C2410C]" />{{ msg.instrument.splitLegendRight }}
@@ -501,7 +600,7 @@ onBeforeUnmount(() => {
             <span class="w-2.5 h-2.5 rounded-sm bg-[#C2410C]" />{{ msg.practice.legendRight }}
           </span>
           <span class="inline-flex items-center gap-1.5">
-            <span class="w-2.5 h-2.5 rounded-sm bg-[#355C7D]" />{{ msg.practice.legendLeft }}
+            <span class="w-2.5 h-2.5 rounded-sm bg-[#2563EB]" />{{ msg.practice.legendLeft }}
           </span>
         </template>
         <span
@@ -512,7 +611,7 @@ onBeforeUnmount(() => {
         </span>
       </div>
 
-      <div class="flex items-center gap-1.5">
+      <div class="flex flex-wrap items-center gap-1.5">
         <span
           v-if="outOfRangeChip"
           class="px-2 py-0.5 rounded-full font-semibold tabular-nums"
@@ -533,6 +632,91 @@ onBeforeUnmount(() => {
         >
           {{ msg.practice.sustainLabel }}
         </span>
+        <!-- 左手数字行 1–7 独立八度微调胶囊 -->
+        <div
+          v-if="
+            !studioMode &&
+            uiStore.isWebStudioLayout &&
+            deviceStore.keyboardEnabled &&
+            !deviceStore.hasAnyPianoConnected &&
+            !uiStore.isCoarseTouchDevice
+          "
+          data-testid="keyboard-left-octave-controls"
+          class="hidden md:inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 border text-[11.5px] tabular-nums"
+          :style="{
+            borderColor: 'var(--rule-editorial)',
+            backgroundColor: 'var(--bg-subtle)',
+            color: 'var(--text-body)',
+          }"
+        >
+          <span class="font-medium text-[var(--text-muted)] pl-1">
+            {{ msg.practice.leftOctaveLabel }}
+          </span>
+          <button
+            type="button"
+            data-testid="left-octave-down-btn"
+            :disabled="deviceStore.leftOctaveShift <= -2"
+            :aria-label="msg.practice.leftOctaveDownAria"
+            class="w-5 h-5 rounded-full font-bold inline-flex items-center justify-center disabled:opacity-35 hover:bg-black/5 dark:hover:bg-white/10"
+            @click="deviceStore.setLeftOctaveShift(deviceStore.leftOctaveShift - 1)"
+          >
+            [
+          </button>
+          <span class="font-semibold text-[var(--text-main)] px-0.5">
+            {{ lhOctaveDisplayLabel }}
+          </span>
+          <button
+            type="button"
+            data-testid="left-octave-up-btn"
+            :disabled="deviceStore.leftOctaveShift >= 1"
+            :aria-label="msg.practice.leftOctaveUpAria"
+            class="w-5 h-5 rounded-full font-bold inline-flex items-center justify-center disabled:opacity-35 hover:bg-black/5 dark:hover:bg-white/10"
+            @click="deviceStore.setLeftOctaveShift(deviceStore.leftOctaveShift + 1)"
+          >
+            ]
+          </button>
+        </div>
+
+        <!-- 桌面练琴台一键切换：自适应音域 | 88 键全景 -->
+        <div
+          v-if="allowRangeToggle"
+          data-testid="keyboard-range-toggle"
+          role="group"
+          :aria-label="msg.practice.keyboardRangeTitle"
+          class="inline-flex items-center rounded-full p-0.5 border"
+          :style="{
+            borderColor: 'var(--rule-editorial)',
+            backgroundColor: 'var(--bg-subtle)',
+          }"
+        >
+          <button
+            type="button"
+            data-testid="keyboard-range-adaptive-btn"
+            class="min-h-[26px] px-2.5 rounded-full text-[11.5px] font-semibold transition-colors press-feedback"
+            :style="
+              rangeMode !== '88'
+                ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                : { color: 'var(--text-body)' }
+            "
+            @click="emit('update:rangeMode', 'adaptive')"
+          >
+            {{ msg.practice.rangeAdaptiveLabel }}
+          </button>
+          <button
+            type="button"
+            data-testid="keyboard-range-88-btn"
+            class="min-h-[26px] px-2.5 rounded-full text-[11.5px] font-semibold transition-colors press-feedback"
+            :style="
+              rangeMode === '88'
+                ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                : { color: 'var(--text-body)' }
+            "
+            @click="emit('update:rangeMode', '88')"
+          >
+            {{ msg.practice.range88FullBanner }}
+          </button>
+        </div>
+
         <span
           v-if="
             isExpanded &&
@@ -550,8 +734,9 @@ onBeforeUnmount(() => {
           v-if="collapsible"
           type="button"
           data-testid="hide-virtual-keyboard-btn"
-          class="inline-flex items-center gap-1 min-h-[36px] md:min-h-[2rem] px-3 lg:px-3.5 rounded-full text-[12px] md:text-[0.8125rem] font-semibold transition-colors press-feedback"
+          class="inline-flex items-center gap-1 min-h-[36px] md:min-h-[2rem] px-3 lg:px-3.5 rounded-full text-[12px] md:text-[0.8125rem] font-semibold border transition-colors press-feedback"
           :style="{
+            borderColor: 'var(--rule-editorial)',
             backgroundColor: 'var(--bg-subtle)',
             color: 'var(--text-body)',
           }"
@@ -563,20 +748,21 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 柔和内嵌钢琴键槽（取消生硬黑框，改用温润内凹阴影） -->
+    <!-- 柔和细刻线钢琴键槽 -->
     <div
-      class="relative rounded-xl p-[3px] bg-[#E5DEC9] dark:bg-[#0B0C10] dark:ring-1 dark:ring-white/8 shadow-[inset_0_1px_3px_rgba(28,25,23,0.16)]"
+      class="relative rounded-lg p-[2px] border bg-[#E8E1D3] dark:bg-[#0B0C10]"
+      :style="{ borderColor: 'var(--rule-editorial)' }"
     >
       <div
         ref="scrollTrackRef"
-        class="no-scrollbar relative w-full rounded-[9px] overflow-x-auto overflow-y-hidden bg-[#ECE6DA] dark:bg-[#16171C]"
+        class="no-scrollbar relative w-full rounded-[6px] overflow-x-auto overflow-y-hidden bg-[#ECE6DA] dark:bg-[#16171C]"
         :class="keyTrackHeightClass"
         @scroll.passive="emitViewportRatio()"
       >
         <div
           class="relative h-full flex"
           :style="{
-            width: rangeMode === '88' ? '100%' : `${totalWhites * whiteKeyPx}px`,
+            width: isFullWidthStretch ? '100%' : `${totalWhites * whiteKeyPx}px`,
             minWidth: '100%',
           }"
         >
@@ -585,13 +771,13 @@ onBeforeUnmount(() => {
             v-for="wk in whiteKeys"
             :key="wk.midi"
             type="button"
-            class="relative h-full border-r border-black/10 last:border-r-0 flex flex-col justify-end items-center pb-2 focus-ring transition-transform duration-75"
+            class="relative h-full border-r border-black/10 last:border-r-0 flex flex-col justify-end items-center pb-1.5 focus-ring transition-transform duration-75"
             :class="[
               getWhiteKeyStyle(wk.midi),
-              rangeMode === '88' ? 'flex-1' : 'shrink-0',
+              isFullWidthStretch ? 'flex-1' : 'shrink-0',
             ]"
             :style="
-              rangeMode === '88'
+              isFullWidthStretch
                 ? undefined
                 : { width: `${whiteKeyPx}px`, flex: '1 0 auto' }
             "
@@ -603,16 +789,18 @@ onBeforeUnmount(() => {
             @pointercancel="handlePointerUp(wk.midi, $event)"
           >
             <span
-              v-if="
-                isExpanded &&
-                deviceStore.keyboardEnabled &&
-                !uiStore.isCoarseTouchDevice &&
-                getKeyboardKeyHint(wk.midi, deviceStore.keyboardOctaveShift)
-              "
-              data-testid="keyboard-pc-keycap"
-              class="text-[9px] font-semibold opacity-60 leading-none mb-0.5 hidden lg:inline"
+              v-if="getUnmappedGuide(wk.midi)"
+              data-testid="keyboard-out-of-map-guide"
+              class="px-1 py-[1px] rounded bg-[#1C1917] text-white text-[9px] font-bold leading-none mb-0.5 whitespace-nowrap"
             >
-              {{ getKeyboardKeyHint(wk.midi, deviceStore.keyboardOctaveShift) }}
+              {{ getUnmappedGuide(wk.midi) }}
+            </span>
+            <span
+              v-if="showPcKeycaps && getPcKeycap(wk.midi)"
+              data-testid="keyboard-pc-keycap"
+              class="text-[9px] lg:text-[10.5px] font-bold opacity-75 leading-none mb-0.5 hidden lg:inline"
+            >
+              {{ getPcKeycap(wk.midi) }}
             </span>
             <span
               v-if="wk.label.startsWith('C') && !wk.label.startsWith('C#')"
@@ -627,7 +815,7 @@ onBeforeUnmount(() => {
             v-for="bk in blackKeys"
             :key="bk.midi"
             type="button"
-            class="absolute top-0 h-[60%] z-10 rounded-b-[4px] border shadow-sm flex flex-col justify-end items-center overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FB923C] focus-visible:ring-inset transition-transform duration-75"
+            class="absolute top-0 h-[60%] z-10 rounded-b-[4px] border shadow-sm flex flex-col justify-end items-center pb-1 overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FB923C] focus-visible:ring-inset transition-transform duration-75"
             :class="getBlackKeyStyle(bk.midi)"
             :style="{
               left: getBlackLeftCss(bk.whiteIndexBefore),
@@ -641,10 +829,25 @@ onBeforeUnmount(() => {
             @pointercancel="handlePointerUp(bk.midi, $event)"
           >
             <span
+              v-if="getUnmappedGuide(bk.midi)"
+              data-testid="keyboard-out-of-map-guide"
+              class="pointer-events-none select-none px-0.5 rounded bg-white text-[#1C1917] text-[8px] font-bold leading-tight mb-0.5 whitespace-nowrap"
+            >
+              {{ getUnmappedGuide(bk.midi) }}
+            </span>
+            <span
+              v-if="showPcKeycaps && getPcKeycap(bk.midi)"
+              data-testid="keyboard-pc-black-keycap"
+              class="pointer-events-none select-none font-bold leading-none text-amber-200 mb-0.5 hidden lg:inline"
+              :class="rangeMode === '88' ? 'text-[8px] xl:text-[9px]' : 'text-[10px]'"
+            >
+              {{ getPcKeycap(bk.midi) }}
+            </span>
+            <span
               v-if="showBlackKeyLabels"
               data-testid="black-key-label"
-              class="pointer-events-none select-none font-semibold tracking-tighter text-white/90 pb-1 leading-none"
-              :class="rangeMode === '88' ? 'text-[7px] xl:text-[8px] text-white/85' : 'text-[9px]'"
+              class="pointer-events-none select-none font-semibold tracking-tighter text-white/85 leading-none"
+              :class="rangeMode === '88' ? 'text-[7px] xl:text-[8px] text-white/80' : 'text-[9px]'"
             >
               {{ bk.label.replace(/\d+$/, '') }}
             </span>
@@ -677,14 +880,14 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 -3px 0 #c2410c;
 }
 .key-white-hint-lh {
-  background: linear-gradient(180deg, #e6eff7 0%, #cfe0f0 100%);
-  color: #24435d;
-  box-shadow: inset 0 -3px 0 #355c7d;
+  background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
+  color: #1e40af;
+  box-shadow: inset 0 -3px 0 #2563eb;
 }
 .key-white-split-lh {
-  background: linear-gradient(180deg, #f4f7fa 0%, #ffffff 74%, #e8eff6 100%);
-  color: #24435d;
-  box-shadow: inset 0 -3px 0 #355c7d;
+  background: linear-gradient(180deg, #eff6ff 0%, #ffffff 74%, #dbeafe 100%);
+  color: #1e40af;
+  box-shadow: inset 0 -3px 0 #2563eb;
 }
 .key-white-split-rh {
   background: linear-gradient(180deg, #faf7f2 0%, #ffffff 74%, #f8eadb 100%);
@@ -720,12 +923,12 @@ onBeforeUnmount(() => {
   border-color: #7c2d12;
 }
 .key-black-hint-lh {
-  background: linear-gradient(180deg, #4b7499 0%, #2b4a66 100%);
-  border-color: #1e354a;
+  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+  border-color: #1e40af;
 }
 .key-black-split-lh {
-  background: linear-gradient(180deg, #324354 0%, #1d2833 78%, #11181f 100%);
-  border-color: #284159;
+  background: linear-gradient(180deg, #2b4470 0%, #1b2c4a 78%, #111b2e 100%);
+  border-color: #2563eb;
 }
 .key-black-split-rh {
   background: linear-gradient(180deg, #3e2e27 0%, #211915 78%, #120d0b 100%);
@@ -780,14 +983,14 @@ onBeforeUnmount(() => {
   100% {
     filter: brightness(1);
     box-shadow:
-      inset 0 -3px 0 #355c7d,
-      0 0 0 0 rgba(53, 92, 125, 0.25);
+      inset 0 -3px 0 #2563eb,
+      0 0 0 0 rgba(37, 99, 235, 0.25);
   }
   50% {
     filter: brightness(1.06);
     box-shadow:
-      inset 0 -3px 0 #355c7d,
-      0 0 12px 2px rgba(53, 92, 125, 0.55);
+      inset 0 -3px 0 #2563eb,
+      0 0 12px 2px rgba(37, 99, 235, 0.55);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -798,7 +1001,7 @@ onBeforeUnmount(() => {
   }
   .key-idle-pulse-lh {
     animation: none;
-    outline: 2px solid #355c7d;
+    outline: 2px solid #2563eb;
     outline-offset: -2px;
   }
 }

@@ -120,7 +120,7 @@ describe('v1.0.6 Final Bug Sweep & Pre-Release Polish', () => {
     }
     shellWrapper.unmount();
 
-    // DesktopEditorialHome 响应 route.query.tab 自动切换至 5 个合法 Tab 之一
+    // DesktopEditorialHome 响应 route.query.tab 自动切换至 乐曲 / 课程，?tab=archive 重定向至 /archive
     await router.push({ path: '/', query: { tab: 'repertoire' } });
     await flushPromises();
     const homeWrapper = mount(DesktopEditorialHome, {
@@ -130,11 +130,15 @@ describe('v1.0.6 Final Bug Sweep & Pre-Release Polish', () => {
       },
     });
     await flushPromises();
-    expect(homeWrapper.get('[role="tab"][aria-selected="true"]').text()).toContain('曲馆');
+    expect(homeWrapper.get('[role="tab"][aria-selected="true"]').text()).toContain('乐曲');
+
+    await router.push({ path: '/', query: { tab: 'courses' } });
+    await flushPromises();
+    expect(homeWrapper.get('[role="tab"][aria-selected="true"]').text()).toContain('课程');
 
     await router.push({ path: '/', query: { tab: 'archive' } });
     await flushPromises();
-    expect(homeWrapper.get('[role="tab"][aria-selected="true"]').text()).toContain('档案');
+    expect(router.currentRoute.value.path).toBe('/archive');
     homeWrapper.unmount();
   });
 
@@ -167,7 +171,7 @@ describe('v1.0.6 Final Bug Sweep & Pre-Release Polish', () => {
       'utf8'
     );
     expect(homeSrc).not.toContain('bg-white/85');
-    expect(homeSrc).toContain('bg-[var(--paper-bg)]');
+    expect(homeSrc).toContain('var(--surface-score-paper)');
     expect(homeSrc).toContain('dark:bg-amber-500/20 dark:text-amber-300');
     expect(homeSrc).not.toContain('text-[var(--text-muted)] opacity-70');
 
@@ -353,11 +357,11 @@ describe('v1.0.6 Final Bug Sweep & Pre-Release Polish', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.2.1');
-    expect(APP_CONFIG.version).toBe('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.2.1');
+    expect(pkg.version).toBe('1.3.4');
+    expect(APP_CONFIG.version).toBe('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.3.4');
   });
 });

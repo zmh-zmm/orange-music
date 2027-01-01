@@ -41,6 +41,46 @@ function handleDisconnectMidiOut(): void {
   deviceStore.disconnectMidiOutput();
   uiStore.showToast(msg.devices.midiOut.disconnectedToast, 'info', 1800);
 }
+
+const MINI_LH_WHITES = [
+  { key: '1', note: 'C' },
+  { key: '2', note: 'D' },
+  { key: '3', note: 'E' },
+  { key: '4', note: 'F' },
+  { key: '5', note: 'G' },
+  { key: '6', note: 'A' },
+  { key: '7', note: 'B' },
+] as const;
+
+const MINI_LH_BLACKS = [
+  { key: '8', note: 'C#', afterWhite: 1 },
+  { key: '9', note: 'F#', afterWhite: 4 },
+  { key: '0', note: 'G#', afterWhite: 5 },
+] as const;
+
+const MINI_RH_WHITES = [
+  { key: 'A', note: 'C' },
+  { key: 'S', note: 'D' },
+  { key: 'D', note: 'E' },
+  { key: 'F', note: 'F' },
+  { key: 'G', note: 'G' },
+  { key: 'H', note: 'A' },
+  { key: 'J', note: 'B' },
+  { key: 'K', note: 'C' },
+  { key: 'L', note: 'D' },
+  { key: ';', note: 'E' },
+  { key: "'", note: 'F' },
+] as const;
+
+const MINI_RH_BLACKS = [
+  { key: 'W', note: 'C#', afterWhite: 1 },
+  { key: 'E', note: 'D#', afterWhite: 2 },
+  { key: 'T', note: 'F#', afterWhite: 4 },
+  { key: 'Y', note: 'G#', afterWhite: 5 },
+  { key: 'U', note: 'A#', afterWhite: 6 },
+  { key: 'O', note: 'C#', afterWhite: 8 },
+  { key: 'P', note: 'D#', afterWhite: 9 },
+] as const;
 </script>
 
 <template>
@@ -222,31 +262,111 @@ function handleDisconnectMidiOut(): void {
         </div>
       </div>
 
-      <!-- 4. 电脑键盘映射 -->
+      <!-- 4. 电脑键盘映射（附可视化双排迷你键位对照图） -->
       <div
-        class="rounded-2xl p-3.5 lg:p-4 flex items-center justify-between gap-3 border"
+        class="rounded-2xl p-3.5 lg:p-4 space-y-3 border"
         :style="{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-card)' }"
       >
-        <div class="flex items-start gap-2.5 lg:gap-3 min-w-0">
-          <div
-            class="w-9 h-9 lg:w-10 lg:h-10 rounded-xl flex items-center justify-center shrink-0"
-            :style="{ backgroundColor: 'var(--bg-card)', color: 'var(--text-body)' }"
-          >
-            <Keyboard class="w-4 h-4 lg:w-[18px] lg:h-[18px]" />
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5 lg:gap-3 min-w-0">
+            <div
+              class="w-9 h-9 lg:w-10 lg:h-10 rounded-xl flex items-center justify-center shrink-0"
+              :style="{ backgroundColor: 'var(--bg-card)', color: 'var(--text-body)' }"
+            >
+              <Keyboard class="w-4 h-4 lg:w-[18px] lg:h-[18px]" />
+            </div>
+            <div class="min-w-0">
+              <div class="text-[13px] lg:text-[15px] font-semibold text-[var(--text-main)]">{{ msg.devices.keyboardTitle }}</div>
+              <p class="text-xs lg:text-[13.5px] leading-relaxed text-[var(--text-muted)] mt-0.5">
+                {{ msg.devices.keyboardDesc }}
+              </p>
+            </div>
           </div>
-          <div class="min-w-0">
-            <div class="text-[13px] lg:text-[15px] font-semibold text-[var(--text-main)]">{{ msg.devices.keyboardTitle }}</div>
-            <p class="text-xs lg:text-[13.5px] leading-relaxed text-[var(--text-muted)] mt-0.5">
-              {{ msg.devices.keyboardDesc }}
-            </p>
-          </div>
+
+          <ToggleSwitch
+            :model-value="deviceStore.keyboardEnabled"
+            :aria-label="msg.devices.keyboardTitle"
+            @update:model-value="deviceStore.setKeyboardEnabled($event)"
+          />
         </div>
 
-        <ToggleSwitch
-          :model-value="deviceStore.keyboardEnabled"
-          :aria-label="msg.devices.keyboardTitle"
-          @update:model-value="deviceStore.setKeyboardEnabled($event)"
-        />
+        <div
+          data-testid="keyboard-visual-map"
+          class="rounded-xl p-2.5 border space-y-2.5 select-none"
+          :style="{
+            backgroundColor: 'var(--bg-card)',
+            borderColor: 'var(--rule-editorial, var(--border-card))',
+          }"
+        >
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <!-- 左侧低音数字行 1–7 + 8 9 0 -->
+            <div class="sm:col-span-5 space-y-1">
+              <div class="flex items-center justify-between text-[11px] font-semibold text-[#1D4ED8] dark:text-[#7DD3FC]">
+                <span>{{ msg.devices.keyboardMapLhLabel }}</span>
+                <span class="tabular-nums opacity-80">[ / ]</span>
+              </div>
+              <div
+                class="relative h-14 rounded-lg border overflow-hidden flex bg-[#ECE6DA] dark:bg-[#16171C]"
+                :style="{ borderColor: 'var(--rule-editorial, var(--border-card))' }"
+              >
+                <div
+                  v-for="item in MINI_LH_WHITES"
+                  :key="`lh-w-${item.key}`"
+                  class="flex-1 h-full border-r border-black/10 last:border-r-0 bg-gradient-to-b from-[#FAF7F2] to-[#EFE8DB] flex flex-col justify-end items-center pb-1 text-[#1C1917]"
+                >
+                  <span class="text-[10.5px] font-bold leading-none">{{ item.key }}</span>
+                  <span class="text-[8.5px] text-stone-500 leading-none mt-0.5">{{ item.note }}</span>
+                </div>
+                <div
+                  v-for="bk in MINI_LH_BLACKS"
+                  :key="`lh-b-${bk.key}`"
+                  class="absolute top-0 h-[56%] z-10 rounded-b-[3px] bg-[#1C1917] border border-black flex flex-col justify-end items-center pb-1 text-amber-200 shadow-xs"
+                  :style="{
+                    left: `${((bk.afterWhite - 0.34) / MINI_LH_WHITES.length) * 100}%`,
+                    width: `${(0.68 / MINI_LH_WHITES.length) * 100}%`,
+                  }"
+                >
+                  <span class="text-[9px] font-bold leading-none">{{ bk.key }}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 右侧主旋律 A–' + W E T Y U O P -->
+            <div class="sm:col-span-7 space-y-1">
+              <div class="text-[11px] font-semibold text-[#C2410C] dark:text-[#FDBA74]">
+                {{ msg.devices.keyboardMapRhLabel }}
+              </div>
+              <div
+                class="relative h-14 rounded-lg border overflow-hidden flex bg-[#ECE6DA] dark:bg-[#16171C]"
+                :style="{ borderColor: 'var(--rule-editorial, var(--border-card))' }"
+              >
+                <div
+                  v-for="item in MINI_RH_WHITES"
+                  :key="`rh-w-${item.key}`"
+                  class="flex-1 h-full border-r border-black/10 last:border-r-0 bg-gradient-to-b from-[#FAF7F2] to-[#EFE8DB] flex flex-col justify-end items-center pb-1 text-[#1C1917]"
+                >
+                  <span class="text-[10.5px] font-bold leading-none">{{ item.key }}</span>
+                  <span class="text-[8.5px] text-stone-500 leading-none mt-0.5">{{ item.note }}</span>
+                </div>
+                <div
+                  v-for="bk in MINI_RH_BLACKS"
+                  :key="`rh-b-${bk.key}`"
+                  class="absolute top-0 h-[56%] z-10 rounded-b-[3px] bg-[#1C1917] border border-black flex flex-col justify-end items-center pb-1 text-amber-200 shadow-xs"
+                  :style="{
+                    left: `${((bk.afterWhite - 0.34) / MINI_RH_WHITES.length) * 100}%`,
+                    width: `${(0.68 / MINI_RH_WHITES.length) * 100}%`,
+                  }"
+                >
+                  <span class="text-[9px] font-bold leading-none">{{ bk.key }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-[11px] font-medium text-[var(--text-muted)] text-center pt-0.5 border-t" :style="{ borderColor: 'var(--rule-editorial, var(--border-card))' }">
+            {{ msg.devices.keyboardMapOctaveCtrl }}
+          </div>
+        </div>
       </div>
 
       <!-- 5. 外接音源输出（Web MIDI Output / 真 VST 或电钢直通） -->

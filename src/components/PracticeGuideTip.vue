@@ -24,10 +24,7 @@ const msg = useMessages();
     <div
       v-if="visible"
       role="status"
-      class="piano-card px-3 py-2 lg:px-4 lg:py-2.5 shrink-0 space-y-1.5"
-      :style="{
-        backgroundColor: 'var(--bg-card)',
-      }"
+      class="editorial-desk-panel px-3 py-2 lg:px-4 lg:py-2.5 shrink-0 space-y-1.5"
     >
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0 flex-1 text-[12px] lg:text-[14px] leading-tight text-[var(--text-body)]">
@@ -67,10 +64,10 @@ const msg = useMessages();
           <span class="w-2.5 h-2.5 rounded-sm bg-[#C2410C]" />{{ msg.practice.legendRight }}
         </span>
         <span class="inline-flex items-center gap-1">
-          <span class="w-2.5 h-2.5 rounded-sm bg-[#355C7D]" />{{ msg.practice.legendLeft }}
+          <span class="w-2.5 h-2.5 rounded-sm bg-[#2563EB]" />{{ msg.practice.legendLeft }}
         </span>
         <span class="inline-flex items-center gap-1">
-          <span class="w-2.5 h-2.5 rounded-sm bg-[#166534]" />{{ msg.practice.legendHit }}
+          <span class="w-2.5 h-2.5 rounded-sm bg-[#15803D]" />{{ msg.practice.legendHit }}
         </span>
         <span class="inline-flex items-center gap-1">
           <span class="w-2.5 h-2.5 rounded-sm bg-[#B91C1C]" />{{ msg.practice.legendError }}

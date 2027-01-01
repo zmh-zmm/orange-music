@@ -1,7 +1,7 @@
 # Credits & Third-Party Notices / 致谢与第三方声明
 
 > Copyright (c) 2026 Orange Music Contributors  
-> Version: `v1.2.1` · Licensed under **GNU Affero General Public License v3.0 (AGPL-3.0)**
+> Version: `v1.3.4` · Licensed under **GNU Affero General Public License v3.0 (AGPL-3.0)**
 
 Orange Music stands on the shoulders of generous open-source communities and public-domain cultural archives.
 
@@ -110,6 +110,8 @@ All self-hosted `@fontsource` webfont packages bundled cleanly in WOFF2 format w
 - **Plus Jakarta Sans** — Designed by **Tokotype**, packaged via `@fontsource-variable/plus-jakarta-sans` (SIL OFL 1.1).
 - **Noto Serif SC (思源宋体)** — Created by **Google / Adobe**, packaged via `@fontsource/noto-serif-sc` (weight `700`, SIL OFL 1.1).
 - **Noto Sans SC (思源黑体)** — Created by **Google / Adobe**, packaged via `@fontsource/noto-sans-sc` (weights `400`, `600`, SIL OFL 1.1).
+- **Caveat (Hero English Handwriting)** — Designed by **Pablo Impallari** (SIL OFL 1.1). Instantiated at weight `700` (Bold) and subsetted to `/fonts/hero-handwriting-en.woff2` (`~39.2 KB`, preserving OpenType calligraphic alternates).
+- **Zhi Mang Xing (Hero Chinese Handwriting)** — Designed by **Wei Huang** (SIL OFL 1.1). Subsetted to Hero Chinese display glyphs in `/fonts/hero-handwriting-zh.woff2` (`~3.45 KB`).
 
 ## Project License / 本项目开源协议
 

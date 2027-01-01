@@ -128,13 +128,32 @@ function sliderFillBg(value: number, min: number, max: number): string {
   return `linear-gradient(90deg, var(--brand-primary) ${pct.toFixed(1)}%, var(--bg-subtle) ${pct.toFixed(1)}%)`;
 }
 
+function verticalPct(value: number, min: number, max: number): number {
+  if (max <= min) return 0;
+  return Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+}
+
+function verticalMeterStyle(level: number): Record<string, string> {
+  const pct = Math.max(0, Math.min(100, Math.round(level * 100)));
+  const bg =
+    level >= 0.88
+      ? 'linear-gradient(0deg, #16A34A 0%, #F59E0B 68%, #DC2626 100%)'
+      : level >= 0.55
+        ? 'linear-gradient(0deg, #16A34A 0%, #EA580C 100%)'
+        : '#16A34A';
+  return {
+    height: `${pct}%`,
+    background: bg,
+  };
+}
+
 function meterColorStyle(level: number): Record<string, string> {
   const pct = Math.max(0, Math.min(100, Math.round(level * 100)));
   const bg =
     level >= 0.88
       ? 'linear-gradient(90deg, #16A34A 0%, #F59E0B 68%, #DC2626 100%)'
       : level >= 0.55
-        ? 'linear-gradient(90deg, #16A34A 0%, #FF6B2C 100%)'
+        ? 'linear-gradient(90deg, #16A34A 0%, #EA580C 100%)'
         : '#16A34A';
   return {
     width: `${pct}%`,
@@ -174,6 +193,7 @@ const channelRows = computed<
   Array<{
     key: keyof ChannelGainConfig;
     label: string;
+    shortLabel: string;
     subtitle: string;
     trackId?: 1 | 2;
     dimmed?: boolean;
@@ -182,17 +202,20 @@ const channelRows = computed<
   {
     key: 'primary',
     label: msg.instrument.mixer.primaryChannel,
+    shortLabel: msg.instrument.mixer.primaryChannel,
     subtitle: msg.instrument.timbreNames[instrumentStore.routing.primaryInstrument],
   },
   {
     key: 'secondary',
     label: msg.instrument.mixer.secondaryChannel,
+    shortLabel: msg.instrument.mixer.secondaryChannel.split('（')[0].split(' (')[0],
     subtitle: secondarySubtitle.value,
     dimmed: !isSecondaryActive.value,
   },
   {
     key: 'track1',
     label: msg.instrument.mixer.track1Channel,
+    shortLabel: 'T1',
     subtitle:
       instrumentStore.track1.noteCount > 0
         ? `${instrumentStore.track1.noteCount} ${msg.instrument.notesCountSuffix} · ${msg.instrument.timbreNames[instrumentStore.track1.instrument]}`
@@ -203,6 +226,7 @@ const channelRows = computed<
   {
     key: 'track2',
     label: msg.instrument.mixer.track2Channel,
+    shortLabel: 'T2',
     subtitle:
       instrumentStore.track2.noteCount > 0
         ? `${instrumentStore.track2.noteCount} ${msg.instrument.notesCountSuffix} · ${msg.instrument.timbreNames[instrumentStore.track2.instrument]}`
@@ -270,94 +294,114 @@ function handleResetMix(): void {
 
 <template>
   <div class="grid grid-cols-1 md:grid-cols-12 gap-3 lg:gap-3.5 md:items-start">
-    <!-- 卡片 A（7 栏）：分轨推子台与立体声实时电平表 -->
+    <!-- 左主区（7 栏）：01 出版级手稿谱桌 5 轨竖向推子台 + 并排立体声 L/R 竖向电平表 -->
     <section
       data-testid="mixer-channel-strips"
-      class="md:col-span-7 piano-card p-3.5 lg:p-3 space-y-3"
+      class="md:col-span-7 editorial-desk-panel p-3 lg:p-3.5 space-y-2.5"
     >
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <SlidersHorizontal class="w-4 h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
-            <h2 class="text-[14px] lg:text-[15.5px] font-semibold text-[var(--text-main)] truncate">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b" :style="{ borderColor: 'var(--rule-editorial)' }">
+        <div class="min-w-0 flex items-center gap-2">
+          <SlidersHorizontal class="w-4 h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
+          <div class="min-w-0">
+            <h2 class="text-[14px] lg:text-[15px] font-semibold text-[var(--text-main)] truncate">
               {{ msg.instrument.mixer.channelsTitle }}
             </h2>
+            <p v-if="!uiStore.isCompactLandscape" class="text-[11px] lg:text-[12.5px] text-[var(--text-muted)] truncate">
+              {{ msg.instrument.mixer.channelsSubtitle }}
+            </p>
           </div>
-          <p class="text-[11px] lg:text-[13px] text-[var(--text-body)] mt-0.5">
-            {{ msg.instrument.mixer.channelsSubtitle }}
-          </p>
         </div>
       </div>
 
-      <!-- 顶部立体声输出电平表（L / R Peak Meter） -->
+      <!-- 6 列并排竖向推子与立体声电平表（手机竖屏外层横滑保护 + 单轨 >=82px 舒适宽度，sm+ 铺满免滑） -->
       <div
-        class="rounded-2xl p-2.5 lg:p-3 space-y-1.5"
-        :style="{ backgroundColor: 'var(--bg-subtle)' }"
+        data-testid="mixer-vertical-faders"
+        class="overflow-x-auto hairline-scroll -mx-1 px-1"
       >
-        <div class="flex items-center justify-between text-[11px] lg:text-[12px] text-[var(--text-muted)]">
-          <span class="font-medium">{{ msg.instrument.mixer.meterLabel }}</span>
-          <span v-if="prefersReducedMotion" class="text-[11px]">
-            {{ msg.instrument.mixer.meterReducedMotionHint }}
-          </span>
-          <span v-else class="tabular-nums">
-            L {{ Math.round(peakLeft * 100) }}% · R {{ Math.round(peakRight * 100) }}%
-          </span>
-        </div>
-
-        <div class="space-y-1.5" role="status" :aria-label="msg.instrument.mixer.meterLabel">
-          <div class="flex items-center gap-2">
-            <span class="w-3 text-[11px] font-semibold text-[var(--text-muted)] shrink-0">L</span>
-            <div
-              class="flex-1 h-2 rounded-full overflow-hidden"
-              :style="{ backgroundColor: 'var(--bg-card)' }"
-            >
-              <div
-                class="h-full rounded-full transition-[width] duration-75"
-                :style="meterColorStyle(prefersReducedMotion ? 0 : peakLeft)"
-              />
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="w-3 text-[11px] font-semibold text-[var(--text-muted)] shrink-0">R</span>
-            <div
-              class="flex-1 h-2 rounded-full overflow-hidden"
-              :style="{ backgroundColor: 'var(--bg-card)' }"
-            >
-              <div
-                class="h-full rounded-full transition-[width] duration-75"
-                :style="meterColorStyle(prefersReducedMotion ? 0 : peakRight)"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 4 路分轨推子 + 第 5 路总线 Master -->
-      <div class="space-y-2.5">
+        <div class="min-w-[440px] sm:min-w-0 grid grid-cols-5 md:grid-cols-6 gap-1.5 lg:gap-2 pt-1">
+        <!-- 1–4 通道竖向推子 -->
         <div
           v-for="row in channelRows"
           :key="row.key"
-          class="rounded-2xl px-3 py-2 space-y-1"
-          :class="row.dimmed ? 'opacity-75' : ''"
-          :style="{ backgroundColor: 'var(--bg-subtle)' }"
+          class="flex flex-col items-center justify-between gap-1.5 py-1 rounded-xl border transition-opacity"
+          :class="row.dimmed ? 'opacity-70' : ''"
+          :style="{
+            borderColor: 'var(--rule-editorial)',
+            backgroundColor: 'var(--bg-card)',
+          }"
         >
-          <div class="flex items-center justify-between gap-2">
-            <div class="min-w-0 flex-1" @dblclick="resetChannel(row.key)">
-              <div class="text-[12.5px] lg:text-[13.5px] font-semibold text-[var(--text-main)] truncate">
-                {{ row.label }}
-              </div>
-              <div class="text-[11px] lg:text-[12px] text-[var(--text-muted)] truncate">
-                {{ row.subtitle }}
-              </div>
+          <span
+            class="text-[11px] lg:text-[12px] font-mono font-bold tabular-nums text-[var(--text-main)] cursor-pointer select-none"
+            :title="row.label"
+            @dblclick="resetChannel(row.key)"
+          >
+            {{ Math.round(instrumentStore.channelGains[row.key] * 100) }}%
+          </span>
+
+          <!-- 竖向滑槽与实体推子帽 -->
+          <div class="relative h-[148px] w-full flex items-center justify-center touch-none select-none">
+            <!-- 刻度参考线 -->
+            <div
+              class="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-full rounded-full"
+              :style="{ backgroundColor: 'var(--rule-editorial)' }"
+            />
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute left-1/2 -translate-x-1/2 w-3 h-[1px]"
+              :style="{ bottom: '66.7%', backgroundColor: 'var(--rule-editorial-strong)' }"
+            />
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute left-1/2 -translate-x-1/2 w-2.5 h-[1px]"
+              :style="{ bottom: '33.3%', backgroundColor: 'var(--rule-editorial)' }"
+            />
+            <!-- 底部向上激活填充 -->
+            <div
+              class="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-[3px] rounded-full"
+              :style="{
+                height: `${verticalPct(instrumentStore.channelGains[row.key], 0, 1.5)}%`,
+                backgroundColor: 'var(--brand-line)',
+              }"
+            />
+            <!-- 实体推子帽 -->
+            <div
+              aria-hidden="true"
+              class="pointer-events-none absolute left-1/2 -translate-x-1/2 w-7 h-3.5 rounded-[3px] bg-[#1C1917] dark:bg-[#F4F4F5] flex items-center justify-center shadow-sm"
+              :style="{
+                bottom: `calc(${verticalPct(instrumentStore.channelGains[row.key], 0, 1.5)}% - 7px)`,
+              }"
+            >
+              <span class="w-4 h-[1px] bg-white/80 dark:bg-[#1C1917]/80" />
             </div>
 
-            <div class="flex items-center gap-1.5 shrink-0">
+            <input
+              type="range"
+              min="0"
+              max="1.5"
+              step="0.02"
+              :data-testid="`mixer-fader-${row.key}`"
+              :value="instrumentStore.channelGains[row.key]"
+              :aria-label="row.label"
+              class="editorial-v-fader-input relative z-10 w-11 min-w-[44px] h-full m-0 opacity-0 cursor-ns-resize focus-ring"
+              @input="handleChannelInput(row.key, Number(($event.target as HTMLInputElement).value))"
+            />
+          </div>
+
+          <div class="w-full px-1 text-center space-y-1">
+            <div class="text-[11px] lg:text-[12px] font-semibold text-[var(--text-main)] truncate" :title="row.label">
+              {{ row.shortLabel }}
+            </div>
+            <div class="text-[10px] text-[var(--text-muted)] truncate leading-tight" :title="row.subtitle">
+              {{ row.subtitle }}
+            </div>
+            <div class="flex items-center justify-center gap-1 pt-0.5">
               <button
                 v-if="row.trackId"
                 type="button"
-                class="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center press-feedback focus-ring"
+                class="w-7 h-7 rounded-lg border flex items-center justify-center press-feedback focus-ring"
                 :style="{
-                  backgroundColor: 'var(--bg-card)',
+                  borderColor: 'var(--rule-editorial)',
+                  backgroundColor: 'var(--surface-score-paper)',
                   color:
                     (row.trackId === 1 ? instrumentStore.track1.muted : instrumentStore.track2.muted)
                       ? 'var(--text-muted)'
@@ -372,75 +416,65 @@ function handleResetMix(): void {
               >
                 <VolumeX
                   v-if="row.trackId === 1 ? instrumentStore.track1.muted : instrumentStore.track2.muted"
-                  class="w-3.5 h-3.5 lg:w-4 lg:h-4"
+                  class="w-3.5 h-3.5"
                 />
-                <Volume2 v-else class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+                <Volume2 v-else class="w-3.5 h-3.5" />
               </button>
-
               <button
                 type="button"
-                class="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center press-feedback focus-ring text-[var(--text-muted)]"
-                :style="{ backgroundColor: 'var(--bg-card)' }"
+                class="w-7 h-7 rounded-lg border flex items-center justify-center press-feedback focus-ring text-[var(--text-muted)]"
+                :style="{
+                  borderColor: 'var(--rule-editorial)',
+                  backgroundColor: 'var(--surface-score-paper)',
+                }"
                 :aria-label="`${msg.instrument.mixer.resetChannelAria}: ${row.label}`"
                 @click="resetChannel(row.key)"
               >
-                <RotateCcw class="w-3.5 h-3.5" />
+                <RotateCcw class="w-3 h-3" />
               </button>
-
-              <span class="min-w-[44px] text-right text-xs lg:text-[13px] font-semibold tabular-nums text-[var(--brand-ink)]">
-                {{ Math.round(instrumentStore.channelGains[row.key] * 100) }}%
-              </span>
             </div>
-          </div>
-
-          <div class="min-h-[36px] flex items-center">
-            <input
-              type="range"
-              min="0"
-              max="1.5"
-              step="0.02"
-              :data-testid="`mixer-fader-${row.key}`"
-              :value="instrumentStore.channelGains[row.key]"
-              :aria-label="row.label"
-              class="w-full studio-slider"
-              :style="{
-                background: sliderFillBg(instrumentStore.channelGains[row.key], 0, 1.5),
-              }"
-              @input="handleChannelInput(row.key, Number(($event.target as HTMLInputElement).value))"
-            />
           </div>
         </div>
 
-        <!-- 第 5 路：总线 Master 音量 -->
+        <!-- 第 5 轨：总线 MASTER（焦橙强调） -->
         <div
-          class="rounded-2xl px-3 py-2 space-y-1 border"
-          :style="{ backgroundColor: 'var(--brand-soft)', borderColor: 'transparent' }"
+          class="flex flex-col items-center justify-between gap-1.5 py-1 rounded-xl border"
+          :style="{
+            backgroundColor: 'var(--brand-soft)',
+            borderColor: 'var(--brand-line)',
+          }"
         >
-          <div class="flex items-center justify-between gap-2">
-            <div class="min-w-0 flex-1" @dblclick="resetMasterVolume">
-              <div class="text-[12.5px] lg:text-[13.5px] font-semibold text-[var(--brand-ink)] truncate">
-                {{ msg.instrument.mixer.masterChannel }}
-              </div>
-              <div class="text-[11px] lg:text-[12px] text-[var(--text-body)] truncate">
-                {{ msg.instrument.mixer.masterSubtitle }}
-              </div>
+          <span
+            class="text-[11px] lg:text-[12px] font-mono font-bold tabular-nums text-[var(--brand-ink)] cursor-pointer select-none"
+            :title="msg.instrument.mixer.masterChannel"
+            @dblclick="resetMasterVolume"
+          >
+            {{ Math.round(localMasterVolume * 100) }}%
+          </span>
+
+          <div class="relative h-[148px] w-full flex items-center justify-center touch-none select-none">
+            <div
+              class="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-full rounded-full"
+              :style="{ backgroundColor: 'var(--rule-editorial-strong)' }"
+            />
+            <div
+              class="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-[3px] rounded-full"
+              :style="{
+                height: `${verticalPct(localMasterVolume, 0, 1)}%`,
+                backgroundColor: 'var(--brand-primary)',
+              }"
+            />
+            <div
+              aria-hidden="true"
+              class="pointer-events-none absolute left-1/2 -translate-x-1/2 w-7 h-3.5 rounded-[3px] flex items-center justify-center shadow-sm"
+              :style="{
+                bottom: `calc(${verticalPct(localMasterVolume, 0, 1)}% - 7px)`,
+                backgroundColor: 'var(--brand-primary)',
+              }"
+            >
+              <span class="w-4 h-[1px] bg-white/90" />
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                class="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center press-feedback focus-ring text-[var(--brand-ink)]"
-                :style="{ backgroundColor: 'var(--bg-card)' }"
-                :aria-label="`${msg.instrument.mixer.resetChannelAria}: ${msg.instrument.mixer.masterChannel}`"
-                @click="resetMasterVolume"
-              >
-                <RotateCcw class="w-3.5 h-3.5" />
-              </button>
-              <span class="min-w-[44px] text-right text-xs lg:text-[13px] font-bold tabular-nums text-[var(--brand-ink)]">
-                {{ Math.round(localMasterVolume * 100) }}%
-              </span>
-            </div>
-          </div>
-          <div class="min-h-[36px] flex items-center">
+
             <input
               type="range"
               min="0"
@@ -449,66 +483,175 @@ function handleResetMix(): void {
               data-testid="mixer-fader-master"
               :value="localMasterVolume"
               :aria-label="msg.instrument.mixer.masterChannel"
-              class="w-full studio-slider"
-              :style="{
-                background: sliderFillBg(localMasterVolume, 0, 1),
-              }"
+              class="editorial-v-fader-input relative z-10 w-11 min-w-[44px] h-full m-0 opacity-0 cursor-ns-resize focus-ring"
               @input="handleMasterInput(Number(($event.target as HTMLInputElement).value))"
               @change="handleMasterCommit"
             />
           </div>
+
+          <div class="w-full px-1 text-center space-y-1">
+            <div class="text-[11px] lg:text-[12px] font-bold text-[var(--brand-ink)] truncate">
+              MASTER
+            </div>
+            <div class="text-[10px] text-[var(--brand-ink)] opacity-80 truncate leading-tight">
+              {{ msg.instrument.mixer.masterChannel }}
+            </div>
+            <div class="flex items-center justify-center pt-0.5">
+              <button
+                type="button"
+                class="w-7 h-7 rounded-lg border flex items-center justify-center press-feedback focus-ring text-[var(--brand-ink)]"
+                :style="{
+                  borderColor: 'var(--rule-editorial)',
+                  backgroundColor: 'var(--bg-card)',
+                }"
+                :aria-label="`${msg.instrument.mixer.resetChannelAria}: ${msg.instrument.mixer.masterChannel}`"
+                @click="resetMasterVolume"
+              >
+                <RotateCcw class="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 第 6 列：并排立体声 L / R 竖向峰值电平表 -->
+        <div
+          role="status"
+          :aria-label="msg.instrument.mixer.meterLabel"
+          data-testid="mixer-stereo-meter"
+          class="col-span-5 md:col-span-1 flex md:flex-col items-center justify-between gap-2 py-1.5 px-2 md:px-1 rounded-xl border"
+          :style="{
+            borderColor: 'var(--rule-editorial)',
+            backgroundColor: 'var(--bg-card)',
+          }"
+        >
+          <span
+            v-if="prefersReducedMotion"
+            class="text-[10px] font-medium text-[var(--text-muted)] text-center leading-tight"
+          >
+            {{ msg.instrument.mixer.meterReducedMotionHint }}
+          </span>
+          <span
+            v-else
+            class="text-[11px] font-mono font-bold tabular-nums text-[var(--text-main)] whitespace-nowrap"
+          >
+            L {{ Math.round(peakLeft * 100) }} · R {{ Math.round(peakRight * 100) }}
+          </span>
+
+          <!-- 平板与桌面：148px 并排双柱竖向电平表 -->
+          <div class="hidden md:flex items-end justify-center gap-2.5 h-[148px] w-full">
+            <div class="flex flex-col items-center gap-1 h-full">
+              <div
+                class="relative w-2.5 flex-1 rounded-full overflow-hidden flex items-end"
+                :style="{ backgroundColor: 'var(--bg-subtle)' }"
+              >
+                <div
+                  class="w-full rounded-full transition-[height] duration-75"
+                  :style="verticalMeterStyle(prefersReducedMotion ? 0 : peakLeft)"
+                />
+              </div>
+              <span class="text-[10px] font-mono font-bold text-[var(--text-muted)]">L</span>
+            </div>
+            <div class="flex flex-col items-center gap-1 h-full">
+              <div
+                class="relative w-2.5 flex-1 rounded-full overflow-hidden flex items-end"
+                :style="{ backgroundColor: 'var(--bg-subtle)' }"
+              >
+                <div
+                  class="w-full rounded-full transition-[height] duration-75"
+                  :style="verticalMeterStyle(prefersReducedMotion ? 0 : peakRight)"
+                />
+              </div>
+              <span class="text-[10px] font-mono font-bold text-[var(--text-muted)]">R</span>
+            </div>
+          </div>
+
+          <!-- 手机竖屏：紧凑双条水平电平表 -->
+          <div class="flex-1 md:hidden space-y-1">
+            <div class="flex items-center gap-1.5">
+              <span class="w-3 text-[10px] font-mono font-bold text-[var(--text-muted)]">L</span>
+              <div class="flex-1 h-2 rounded-full overflow-hidden" :style="{ backgroundColor: 'var(--bg-subtle)' }">
+                <div
+                  class="h-full rounded-full transition-[width] duration-75"
+                  :style="meterColorStyle(prefersReducedMotion ? 0 : peakLeft)"
+                />
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="w-3 text-[10px] font-mono font-bold text-[var(--text-muted)]">R</span>
+              <div class="flex-1 h-2 rounded-full overflow-hidden" :style="{ backgroundColor: 'var(--bg-subtle)' }">
+                <div
+                  class="h-full rounded-full transition-[width] duration-75"
+                  :style="meterColorStyle(prefersReducedMotion ? 0 : peakRight)"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="hidden md:block text-center">
+            <div class="text-[11px] font-semibold text-[var(--text-main)]">
+              L / R
+            </div>
+            <div class="text-[10px] text-[var(--text-muted)] leading-tight">
+              {{ msg.instrument.mixer.meterLabel }}
+            </div>
+          </div>
+        </div>
         </div>
       </div>
 
-      <!-- 底部轻量操作栏 -->
+      <!-- 底部紧凑一行操作栏 -->
       <div class="flex items-center gap-2 pt-0.5">
         <button
           type="button"
           data-testid="mixer-preview-btn"
-          class="flex-1 h-10 rounded-2xl text-xs lg:text-[14px] font-semibold inline-flex items-center justify-center gap-1.5 press-feedback focus-ring"
+          class="flex-1 h-9 lg:h-10 rounded-xl text-xs lg:text-[13.5px] font-semibold inline-flex items-center justify-center gap-1.5 press-feedback focus-ring"
           :style="{ backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }"
           @click="handlePreviewMix"
         >
-          <Play class="w-3.5 h-3.5 lg:w-4 lg:h-4 fill-current" />
+          <Play class="w-3.5 h-3.5 fill-current" />
           <span>{{ msg.instrument.mixer.previewMixBtn }}</span>
         </button>
 
         <button
           type="button"
           data-testid="mixer-reset-btn"
-          class="h-10 px-4 rounded-2xl text-xs lg:text-[14px] font-semibold inline-flex items-center justify-center gap-1.5 press-feedback focus-ring"
-          :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }"
+          class="h-9 lg:h-10 px-4 rounded-xl border text-xs lg:text-[13.5px] font-semibold inline-flex items-center justify-center gap-1.5 press-feedback focus-ring"
+          :style="{
+            backgroundColor: 'var(--bg-card)',
+            borderColor: 'var(--rule-editorial)',
+            color: 'var(--text-main)',
+          }"
           @click="handleResetMix"
         >
-          <RotateCcw class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+          <RotateCcw class="w-3.5 h-3.5" />
           <span>{{ msg.instrument.mixer.resetMixBtn }}</span>
         </button>
       </div>
     </section>
 
-    <!-- 右栏（5 栏）：卡片 B 音乐厅真实空间混响 + 卡片 C 钢琴声学雕塑 -->
-    <div class="md:col-span-5 flex flex-col gap-3 md:gap-2.5">
-      <!-- 卡片 B：空间混响 -->
-      <section class="piano-card p-3.5 lg:p-3 space-y-2.5">
+    <!-- 右窄栏（5 栏）：压缩行高与左栏等高 · 真实空间混响 + 3 段 EQ + 机械声微调 -->
+    <div class="md:col-span-5 flex flex-col gap-2.5">
+      <!-- 空间混响 -->
+      <section class="editorial-desk-panel p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 min-w-0">
             <Waves class="w-4 h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
-            <h2 class="text-[14px] lg:text-[15px] font-semibold text-[var(--text-main)] truncate">
+            <h2 class="text-[13.5px] lg:text-[14.5px] font-semibold text-[var(--text-main)] truncate">
               {{ msg.instrument.mixer.reverbTitle }}
             </h2>
           </div>
-          <span class="text-xs lg:text-[13.5px] font-semibold tabular-nums text-[var(--brand-ink)] shrink-0">
+          <span class="text-xs font-mono font-semibold tabular-nums text-[var(--brand-ink)] shrink-0">
             {{ Math.round(instrumentStore.reverbWet * 100) }}%
           </span>
         </div>
 
-        <div class="grid grid-cols-5 gap-1 lg:gap-1.5">
+        <div class="grid grid-cols-5 gap-1">
           <button
             v-for="rp in REVERB_PRESETS"
             :key="rp.id"
             type="button"
             :aria-pressed="instrumentStore.reverbPreset === rp.id"
-            class="min-h-[36px] py-1 px-1 lg:px-1.5 rounded-xl text-[11.5px] lg:text-[12.5px] font-semibold leading-[1.15] flex items-center justify-center text-center transition-colors press-feedback focus-ring"
+            class="min-h-[32px] py-0.5 px-1 rounded-lg text-[11px] lg:text-[12px] font-semibold leading-tight flex items-center justify-center text-center transition-colors press-feedback focus-ring"
             :style="
               instrumentStore.reverbPreset === rp.id
                 ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
@@ -520,151 +663,142 @@ function handleResetMix(): void {
           </button>
         </div>
 
-        <div class="space-y-0.5">
-          <div class="flex items-center justify-between text-[11px] lg:text-[13px] text-[var(--text-muted)]">
-            <span>{{ msg.instrument.reverbWetLabel }}</span>
+        <div class="flex items-center gap-2.5">
+          <span class="text-[11px] lg:text-[12px] text-[var(--text-muted)] shrink-0">
+            {{ msg.instrument.reverbWetLabel }}
+          </span>
+          <input
+            type="range"
+            min="0"
+            max="0.8"
+            step="0.02"
+            :value="instrumentStore.reverbWet"
+            :aria-label="msg.instrument.reverbWetLabel"
+            class="flex-1 studio-slider"
+            :style="{
+              background: sliderFillBg(instrumentStore.reverbWet, 0, 0.8),
+            }"
+            @input="
+              instrumentStore.setReverbWet(Number(($event.target as HTMLInputElement).value))
+            "
+          />
+        </div>
+      </section>
+
+      <!-- 3 段自定义 EQ + 机械声微调 -->
+      <section class="editorial-desk-panel p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <AudioLines class="w-4 h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
+            <h2 class="text-[13.5px] lg:text-[14.5px] font-semibold text-[var(--text-main)] truncate">
+              {{ msg.instrument.mixer.sculptTitle }}
+            </h2>
           </div>
-          <div class="min-h-[36px] flex items-center">
-            <input
-              type="range"
-              min="0"
-              max="0.8"
-              step="0.02"
-              :value="instrumentStore.reverbWet"
-              :aria-label="msg.instrument.reverbWetLabel"
-              class="w-full studio-slider"
-              :style="{
-                background: sliderFillBg(instrumentStore.reverbWet, 0, 0.8),
-              }"
-              @input="
-                instrumentStore.setReverbWet(Number(($event.target as HTMLInputElement).value))
+          <div class="w-[165px] shrink-0">
+            <SegmentedControl
+              :model-value="instrumentStore.toneProfile"
+              :options="toneProfileOptions"
+              :aria-label="msg.instrument.toneProfileTitle"
+              size="sm"
+              @update:model-value="
+                engineRuntime.instrument.unlockSync();
+                instrumentStore.setToneProfile($event as PianoToneProfile);
               "
             />
           </div>
         </div>
-      </section>
 
-      <!-- 卡片 C：钢琴声学雕塑（3 段自定义 EQ + 机械共鸣细节） -->
-      <section class="piano-card p-3.5 lg:p-3 space-y-3">
-        <div class="space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <AudioLines class="w-4 h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
-              <h2 class="text-[14px] lg:text-[15px] font-semibold text-[var(--text-main)] truncate">
-                {{ msg.instrument.mixer.sculptTitle }}
-              </h2>
-            </div>
-          </div>
-
-          <SegmentedControl
-            :model-value="instrumentStore.toneProfile"
-            :options="toneProfileOptions"
-            :aria-label="msg.instrument.toneProfileTitle"
-            size="sm"
-            @update:model-value="
-              engineRuntime.instrument.unlockSync();
-              instrumentStore.setToneProfile($event as PianoToneProfile);
-            "
-          />
-        </div>
-
-        <!-- 3 段精细 EQ 偏移 -->
         <div
-          class="pt-2.5 border-t space-y-2"
-          :style="{ borderColor: 'var(--border-card)' }"
+          class="pt-2 border-t space-y-1.5"
+          :style="{ borderColor: 'var(--rule-editorial)' }"
         >
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[12px] lg:text-[13.5px] font-semibold text-[var(--text-main)]">
+            <span class="text-[12px] font-semibold text-[var(--text-main)]">
               {{ msg.instrument.mixer.eqTitle }}
             </span>
             <button
               type="button"
               data-testid="mixer-eq-reset-btn"
-              class="h-8 px-2.5 rounded-full text-[11px] lg:text-[12px] font-semibold press-feedback focus-ring"
-              :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-body)' }"
+              class="h-7 px-2.5 rounded-full border text-[11px] font-semibold press-feedback focus-ring"
+              :style="{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--rule-editorial)',
+                color: 'var(--text-body)',
+              }"
               @click="instrumentStore.resetCustomEqOffset()"
             >
               {{ msg.instrument.mixer.eqResetBtn }}
             </button>
           </div>
 
-          <div v-for="band in eqRows" :key="band.key" class="space-y-0.5">
-            <div class="flex items-center justify-between text-[11.5px] lg:text-[13px]">
-              <span
-                class="text-[var(--text-body)] font-medium"
-                @dblclick="instrumentStore.setCustomEqOffset({ [band.key]: 0 })"
-              >
-                {{ band.label }}
-              </span>
-              <span class="tabular-nums font-semibold text-[var(--brand-ink)]">
-                {{ formatDb(instrumentStore.customEqOffset[band.key]) }}
-              </span>
-            </div>
-            <div class="min-h-[36px] flex items-center">
-              <input
-                type="range"
-                min="-6"
-                max="6"
-                step="0.5"
-                :data-testid="`mixer-eq-${band.key}`"
-                :value="instrumentStore.customEqOffset[band.key]"
-                :aria-label="band.label"
-                class="w-full studio-slider"
-                :style="{
-                  background: sliderFillBg(instrumentStore.customEqOffset[band.key], -6, 6),
-                }"
-                @input="
-                  instrumentStore.setCustomEqOffset({
-                    [band.key]: Number(($event.target as HTMLInputElement).value),
-                  })
-                "
-              />
-            </div>
+          <div v-for="band in eqRows" :key="band.key" class="flex items-center gap-2">
+            <span
+              class="w-[96px] shrink-0 text-[11.5px] lg:text-[12px] text-[var(--text-body)] font-medium truncate"
+              @dblclick="instrumentStore.setCustomEqOffset({ [band.key]: 0 })"
+            >
+              {{ band.label }}
+            </span>
+            <input
+              type="range"
+              min="-6"
+              max="6"
+              step="0.5"
+              :data-testid="`mixer-eq-${band.key}`"
+              :value="instrumentStore.customEqOffset[band.key]"
+              :aria-label="band.label"
+              class="flex-1 min-w-0 studio-slider"
+              :style="{
+                background: sliderFillBg(instrumentStore.customEqOffset[band.key], -6, 6),
+              }"
+              @input="
+                instrumentStore.setCustomEqOffset({
+                  [band.key]: Number(($event.target as HTMLInputElement).value),
+                })
+              "
+            />
+            <span class="w-[54px] text-right text-[11px] font-mono tabular-nums font-semibold text-[var(--brand-ink)] shrink-0">
+              {{ formatDb(instrumentStore.customEqOffset[band.key]) }}
+            </span>
           </div>
         </div>
 
-        <!-- 机械细节微调 -->
         <div
-          class="pt-2.5 border-t space-y-2"
-          :style="{ borderColor: 'var(--border-card)' }"
+          class="pt-2 border-t space-y-1.5"
+          :style="{ borderColor: 'var(--rule-editorial)' }"
         >
-          <div class="text-[12px] lg:text-[13.5px] font-semibold text-[var(--text-main)]">
+          <div class="text-[12px] font-semibold text-[var(--text-main)]">
             {{ msg.instrument.mixer.mechanicalTitle }}
           </div>
 
-          <div v-for="item in mechanicalRows" :key="item.key" class="space-y-0.5">
-            <div class="flex items-center justify-between text-[11.5px] lg:text-[13px]">
-              <span
-                class="text-[var(--text-body)] font-medium"
-                @dblclick="instrumentStore.setMechanicalNoiseLevel(item.key, item.defaultVal)"
-              >
-                {{ item.label }}
-              </span>
-              <span class="tabular-nums font-semibold text-[var(--brand-ink)]">
-                {{ Math.round(instrumentStore.mechanicalNoise[item.key] * 100) }}%
-              </span>
-            </div>
-            <div class="min-h-[36px] flex items-center">
-              <input
-                type="range"
-                min="0"
-                max="1.5"
-                step="0.05"
-                :data-testid="`mixer-mech-${item.key}`"
-                :value="instrumentStore.mechanicalNoise[item.key]"
-                :aria-label="item.label"
-                class="w-full studio-slider"
-                :style="{
-                  background: sliderFillBg(instrumentStore.mechanicalNoise[item.key], 0, 1.5),
-                }"
-                @input="
-                  instrumentStore.setMechanicalNoiseLevel(
-                    item.key,
-                    Number(($event.target as HTMLInputElement).value)
-                  )
-                "
-              />
-            </div>
+          <div v-for="item in mechanicalRows" :key="item.key" class="flex items-center gap-2">
+            <span
+              class="w-[96px] shrink-0 text-[11.5px] lg:text-[12px] text-[var(--text-body)] font-medium truncate"
+              @dblclick="instrumentStore.setMechanicalNoiseLevel(item.key, item.defaultVal)"
+            >
+              {{ item.label }}
+            </span>
+            <input
+              type="range"
+              min="0"
+              max="1.5"
+              step="0.05"
+              :data-testid="`mixer-mech-${item.key}`"
+              :value="instrumentStore.mechanicalNoise[item.key]"
+              :aria-label="item.label"
+              class="flex-1 min-w-0 studio-slider"
+              :style="{
+                background: sliderFillBg(instrumentStore.mechanicalNoise[item.key], 0, 1.5),
+              }"
+              @input="
+                instrumentStore.setMechanicalNoiseLevel(
+                  item.key,
+                  Number(($event.target as HTMLInputElement).value)
+                )
+              "
+            />
+            <span class="w-[54px] text-right text-[11px] font-mono tabular-nums font-semibold text-[var(--brand-ink)] shrink-0">
+              {{ Math.round(instrumentStore.mechanicalNoise[item.key] * 100) }}%
+            </span>
           </div>
         </div>
       </section>

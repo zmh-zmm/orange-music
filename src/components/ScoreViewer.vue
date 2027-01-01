@@ -348,7 +348,19 @@ function computeEffectiveZoom(
   containerHeight: number,
   singleLine: boolean
 ): number {
-  return computeStaffZoom(containerWidth, containerHeight, singleLine, props.zoom);
+  const win = renderWindow.value;
+  const visibleMeasures = props.score
+    ? win.windowed
+      ? Math.max(1, win.toMeasure - win.fromMeasure + 1)
+      : props.score.totalMeasures
+    : undefined;
+  return computeStaffZoom(
+    containerWidth,
+    containerHeight,
+    singleLine,
+    props.zoom,
+    visibleMeasures
+  );
 }
 
 function readRenderedSvgHeight(svgEl: SVGSVGElement, host: HTMLElement): number {
@@ -1294,12 +1306,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="relative flex-1 min-h-0 flex flex-col overflow-hidden"
-    :class="isExpanded ? 'rounded-[16px]' : 'rounded-[20px]'"
+    class="relative flex-1 min-h-0 flex flex-col overflow-hidden border"
+    :class="isExpanded ? 'rounded-xl' : 'rounded-xl'"
     :style="{
-      backgroundColor: 'var(--paper-bg)',
-      boxShadow: 'var(--shadow-card)',
-      border: '1px solid var(--paper-border)',
+      backgroundColor: 'var(--surface-score-paper)',
+      borderColor: 'var(--rule-editorial)',
       color: '#1C1917',
     }"
   >
@@ -1308,7 +1319,7 @@ onBeforeUnmount(() => {
       class="flex items-center justify-between gap-1.5 border-b text-[12px] md:text-[0.8125rem] select-none shrink-0 flex-nowrap min-h-[42px] md:min-h-[2.35rem] px-2.5 py-1 md:py-0.5 lg:px-3.5"
       :style="{
         backgroundColor: 'var(--paper-header)',
-        borderColor: 'var(--paper-border)',
+        borderColor: 'var(--rule-editorial)',
       }"
     >
       <div class="flex items-center flex-nowrap gap-1 lg:gap-1.5 min-w-0 overflow-hidden">
@@ -1514,7 +1525,7 @@ onBeforeUnmount(() => {
       :class="isExpanded ? 'h-7 md:h-[1.85rem]' : 'h-8 md:h-[2rem]'"
       :style="{
         backgroundColor: 'var(--paper-header)',
-        borderColor: 'var(--paper-border)',
+        borderColor: 'var(--rule-editorial)',
       }"
     >
       <span class="text-[12px] lg:text-[13px] font-semibold text-stone-700 tabular-nums shrink-0">

@@ -49,7 +49,7 @@ describe('v1.0.8 Touch Tablet Perception & Practice Toolbar Polish', () => {
     expect(practiceSrc).toMatch(/data-testid="desktop-speed-presets"[\s\S]*?hidden lg:flex/);
 
     const segSrc = readFileSync(resolve(ROOT, 'src/components/ui/SegmentedControl.vue'), 'utf8');
-    expect(segSrc).toContain('min-h-[32px] text-xs md:min-h-[2.15rem] md:text-[0.875rem]');
+    expect(segSrc).toContain('min-h-[38px] text-xs md:min-h-[2.15rem] md:text-[0.875rem]');
     expect(segSrc).toContain('whitespace-nowrap');
   });
 
@@ -198,14 +198,14 @@ describe('v1.0.8 Touch Tablet Perception & Practice Toolbar Polish', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.2.1');
-    expect(APP_CONFIG.version).toBe('v1.2.1');
+    expect(pkg.version).toBe('1.3.4');
+    expect(APP_CONFIG.version).toBe('v1.3.4');
 
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(rootCredits).toBe(publicCredits);
-    expect(rootCredits).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.2.1');
+    expect(rootCredits).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.3.4');
   });
 });

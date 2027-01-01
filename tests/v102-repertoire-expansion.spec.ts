@@ -63,8 +63,8 @@ describe('v1.0.2 Repertoire 30-Piece Expansion & CC0 Cover Integrity', () => {
     const rootCredits = readFileSync(join(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(join(ROOT, 'public', 'CREDITS.md'), 'utf8');
     expect(publicCredits).toBe(rootCredits);
-    expect(rootCredits).toContain('v1.2.1');
-    expect(APP_CONFIG.version).toBe('v1.2.1');
+    expect(rootCredits).toContain('v1.3.4');
+    expect(APP_CONFIG.version).toBe('v1.3.4');
 
     for (const item of BUILTIN_SCORE_CATALOG) {
       const mxlName = item.mxlUrl.replace(/^\/scores\//, '');

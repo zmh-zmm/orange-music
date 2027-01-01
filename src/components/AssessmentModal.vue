@@ -366,20 +366,23 @@ const zeroMistakeSummary = computed(() => {
           <!-- 薄弱小节一键回炉特训闭环 -->
           <div
             v-if="topWeakZone"
-            class="rounded-2xl p-3 lg:p-3.5 flex items-center justify-between gap-2.5"
+            class="rounded-2xl p-3 lg:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
             :style="{ backgroundColor: 'var(--brand-soft)' }"
           >
             <div class="min-w-0 flex-1">
               <div class="text-xs lg:text-[14px] font-bold tabular-nums" :style="{ color: 'var(--brand-ink)' }">
                 M{{ topWeakZone.startMeasure }}–M{{ topWeakZone.endMeasure }} · {{ topWeakZone.mistakeCount }} {{ msg.assessmentModal.weakZoneCountSuffix }}
               </div>
-              <div class="text-[11px] lg:text-[13px] text-[var(--text-body)] mt-0.5 truncate">
+              <div
+                data-testid="assessment-weak-zone-desc"
+                class="text-[11px] lg:text-[13px] text-[var(--text-body)] mt-0.5 leading-snug break-words"
+              >
                 {{ msg.assessmentModal.weakZoneDesc }}
               </div>
             </div>
             <button
               type="button"
-              class="h-8 px-3 lg:h-10 lg:px-4 rounded-xl text-xs lg:text-[14px] font-semibold inline-flex items-center gap-1.5 shrink-0 press-feedback"
+              class="h-8 px-3 lg:h-10 lg:px-4 rounded-xl text-xs lg:text-[14px] font-semibold inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center press-feedback"
               :style="{ backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }"
               @click="emit('drill-weak-zone', topWeakZone)"
             >

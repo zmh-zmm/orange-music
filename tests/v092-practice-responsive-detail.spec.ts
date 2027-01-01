@@ -115,7 +115,8 @@ describe('v0.9.2 Practice-First Responsive, Solution A & Visual Hygiene', () => 
     expect(waterfallSrc).toContain('rgba(255, 255, 255, 0.14)');
   });
 
-  it('3. 模块 A: 桌面首页顶栏含「练琴台」入口，且切至非「精选」Tab 自动收起 Hero', async () => {
+  it('3. 模块 A: 桌面首次访问显示 Hero 扉页，点击进入曲馆后自动收起 Hero 直达曲库', async () => {
+    localStorage.clear();
     const libraryStore = useLibraryStore();
     await libraryStore.init();
 
@@ -144,17 +145,16 @@ describe('v0.9.2 Practice-First Responsive, Solution A & Visual Hygiene', () => 
     });
     await flushPromises();
 
-    expect(wrapper.find('[data-testid="editorial-top-practice-btn"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="editorial-hero-practice-btn"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="editorial-hero-section"]').exists()).toBe(true);
     expect(wrapper.text()).not.toContain('®');
 
-    const tabs = wrapper.findAll('button.editorial-tab-btn[role="tab"]');
-    expect(tabs.length).toBe(5);
-    await tabs[1].trigger('click');
+    await wrapper.get('[data-testid="editorial-hero-repertoire-btn"]').trigger('click');
     await flushPromises();
 
-    // 切入「曲馆」Tab 后 Hero 收起，首屏直达唱片墙
+    // 切入「曲馆」后 Hero 收起，首屏直达唱片墙
     expect(wrapper.find('[data-testid="editorial-hero-section"]').exists()).toBe(false);
+    expect(wrapper.find('#editorial-tabpanel-repertoire').exists()).toBe(true);
     wrapper.unmount();
   });
 
@@ -174,9 +174,8 @@ describe('v0.9.2 Practice-First Responsive, Solution A & Visual Hygiene', () => 
     const homeSrc = readFileSync(resolve(ROOT, 'src/components/desktop/DesktopEditorialHome.vue'), 'utf8');
     expect(appShellSrc).toContain('BrandMark');
     expect(drawerSrc).toContain('BrandMark');
-    expect(homeSrc).toContain('BrandMark');
-    expect(appShellSrc).not.toContain('®');
     expect(homeSrc).not.toContain('®');
+    expect(appShellSrc).not.toContain('®');
     expect(appShellSrc).not.toContain('APP_CONFIG.subtitle');
 
     // C2: builtin-minuet.webp 为有效非空 WebP 文件

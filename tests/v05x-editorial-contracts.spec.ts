@@ -82,14 +82,12 @@ describe('v05x Editorial Studio & Typography Architecture Contracts', () => {
     expect(readProjectFile('CREDITS.md')).toContain('/hero/grand-piano-hero-light.webp');
   });
 
-  it('3. 首页 5 大 Tab 数据、水印映射与阅读进度纯函数契约完整', () => {
-    expect(EDITORIAL_HOME_TABS).toHaveLength(5);
+  it('3. 首页 3 大展示形态数据、水印映射与阅读进度纯函数契约完整', () => {
+    expect(EDITORIAL_HOME_TABS).toHaveLength(3);
     expect(EDITORIAL_HOME_TABS.map((t) => t.id)).toEqual([
       'featured',
       'repertoire',
       'courses',
-      'studio',
-      'archive',
     ]);
     for (const tab of EDITORIAL_HOME_TABS) {
       expect(tab.labelZh.length).toBeGreaterThan(0);
@@ -113,9 +111,8 @@ describe('v05x Editorial Studio & Typography Architecture Contracts', () => {
     expect(editorial).toContain('max-w-[1080px] xl:max-w-[1160px] mx-auto flex items-center justify-center');
     expect(editorial).toContain('Blind&nbsp;Assessment');
     expect(editorial).toContain('role="tablist"');
-    expect(editorial).toContain('data-testid="editorial-tab-watermark"');
-    expect(editorial).toContain('data-testid="editorial-tab-indicator"');
-    expect(editorial).toContain('opacity-65');
+    expect(editorial).toContain('data-testid="editorial-workspace-bar"');
+    expect(editorial).toContain('resolveHomeInitialMode');
 
     const cover = readProjectFile('src/components/ui/ScoreCoverArt.vue');
     expect(cover).toContain('loading="eager"');

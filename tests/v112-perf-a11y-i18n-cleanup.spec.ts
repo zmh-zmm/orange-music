@@ -73,7 +73,9 @@ describe('v1.2.0 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
     expect(dashboardSrc).not.toMatch(/engine\/evaluator\/scorer/);
     expect(repoSrc).not.toMatch(/engine\/evaluator\/scorer/);
 
-    expect(libraryViewSrc).toMatch(/defineAsyncComponent\s*\(/);
+    expect(libraryViewSrc).not.toMatch(/opensheetmusicdisplay/);
+    expect(libraryViewSrc).not.toMatch(/echarts/);
+    expect(libraryViewSrc).toContain("import DesktopEditorialHome from '../components/desktop/DesktopEditorialHome.vue'");
 
     // 向后兼容重导出保持一致
     expect(scorerReexportDateKey).toBe(formatDateKey);
@@ -191,6 +193,9 @@ describe('v1.2.0 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
     await router.isReady();
     expect(router.currentRoute.value.path).toBe('/');
 
+    await router.push('/?tab=repertoire');
+    await flushPromises();
+
     const libraryStore = useLibraryStore();
     await libraryStore.init();
     const homeWrapper = mount(DesktopEditorialHome, {
@@ -201,15 +206,15 @@ describe('v1.2.0 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
     });
     await flushPromises();
 
-    const firstTab = homeWrapper.get('#editorial-tab-featured');
-    expect(firstTab.attributes('aria-selected')).toBe('true');
+    const repertoireTab = homeWrapper.get('#editorial-tab-repertoire');
+    expect(repertoireTab.attributes('aria-selected')).toBe('true');
 
-    await firstTab.trigger('keydown', { key: 'ArrowRight' });
+    await repertoireTab.trigger('keydown', { key: 'ArrowRight' });
     await flushPromises();
 
-    expect(router.currentRoute.value.query.tab).toBe('repertoire');
-    expect(homeWrapper.get('#editorial-tab-repertoire').attributes('aria-selected')).toBe('true');
-    expect(homeWrapper.find('#editorial-tabpanel-repertoire[role="tabpanel"]').exists()).toBe(true);
+    expect(router.currentRoute.value.query.tab).toBe('courses');
+    expect(homeWrapper.get('#editorial-tab-courses').attributes('aria-selected')).toBe('true');
+    expect(homeWrapper.find('#editorial-tabpanel-courses[role="tabpanel"]').exists()).toBe(true);
     homeWrapper.unmount();
   });
 
@@ -253,12 +258,12 @@ describe('v1.2.0 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
     expect(manifestJson).not.toContain('pedals/up.mp3');
   });
 
-  it('5. 模块5：全仓版本号同步为 1.2.1 / v1.2.1 且合规文档逐字节一致', () => {
+  it('5. 模块5：全仓版本号同步为 1.3.1 / v1.3.1 且合规文档逐字节一致', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.2.1');
-    expect(APP_CONFIG.version).toBe('v1.2.1');
+    expect(pkg.version).toBe('1.3.4');
+    expect(APP_CONFIG.version).toBe('v1.3.4');
 
     const rootLicense = readFileSync(resolve(ROOT, 'LICENSE'));
     const publicLicense = readFileSync(resolve(ROOT, 'public/LICENSE.txt'));
@@ -267,12 +272,12 @@ describe('v1.2.0 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(publicCredits).toBe(rootCredits);
-    expect(rootCredits).toContain('v1.2.1');
+    expect(rootCredits).toContain('v1.3.4');
 
     expect(readFileSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'), 'utf8')).toContain(
-      'v1.2.1'
+      'v1.3.4'
     );
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.2.1');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.2.1');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.3.4');
   });
 });

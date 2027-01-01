@@ -1,28 +1,73 @@
-export type EditorialTabId =
-  | 'featured'
-  | 'repertoire'
-  | 'courses'
-  | 'studio'
-  | 'archive';
+import { APP_CONFIG } from '../config/app';
+
+export type HomeDisplayMode = 'featured' | 'repertoire' | 'courses';
+export type EditorialTabId = HomeDisplayMode;
 
 export interface EditorialTabSpec {
   id: EditorialTabId;
-  watermark: '01' | '02' | '03' | '04' | '05';
+  watermark: '01' | '02' | '03';
   labelZh: string;
   labelEn: string;
+}
+
+export const WELCOMED_HOME_STORAGE_KEY = `${APP_CONFIG.storageKeyPrefix}welcomed_home_v1`;
+
+export function hasWelcomedHomeStorage(): boolean {
+  try {
+    return (
+      typeof localStorage !== 'undefined' &&
+      localStorage.getItem(WELCOMED_HOME_STORAGE_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function markWelcomedHomeStorage(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(WELCOMED_HOME_STORAGE_KEY, '1');
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+/**
+ * 解析首页初始展示形态（纯 TS 可测）：
+ * - 显式 `?tab=featured` -> 精选品牌扉页
+ * - `?tab=courses` / `?tab=curriculum` / `?courseId=...` -> 课程视图
+ * - `?tab=repertoire` / `?import=1` -> 曲馆乐曲视图
+ * - 无相关 query 时：首次访问展示扉页，回访直接打开曲馆谱桌
+ */
+export function resolveHomeInitialMode(
+  query: Record<string, unknown>,
+  hasVisitedBefore: boolean
+): HomeDisplayMode {
+  const rawTab = typeof query.tab === 'string' ? query.tab : '';
+  if (rawTab === 'featured') return 'featured';
+  if (
+    rawTab === 'courses' ||
+    rawTab === 'curriculum' ||
+    (typeof query.courseId === 'string' && query.courseId.trim().length > 0)
+  ) {
+    return 'courses';
+  }
+  if (rawTab === 'repertoire' || query.import === '1' || query.import === 'true') {
+    return 'repertoire';
+  }
+  return hasVisitedBefore ? 'repertoire' : 'featured';
 }
 
 export const EDITORIAL_HOME_TABS: readonly EditorialTabSpec[] = [
   { id: 'featured', watermark: '01', labelZh: '精选', labelEn: 'Featured' },
   { id: 'repertoire', watermark: '02', labelZh: '曲馆', labelEn: 'Scores' },
   { id: 'courses', watermark: '03', labelZh: '课程', labelEn: 'Courses' },
-  { id: 'studio', watermark: '04', labelZh: '琴房', labelEn: 'Studio' },
-  { id: 'archive', watermark: '05', labelZh: '档案', labelEn: 'Archive' },
 ] as const;
 
 export function resolveEditorialTabWatermark(
   tabId: EditorialTabId
-): '01' | '02' | '03' | '04' | '05' {
+): '01' | '02' | '03' {
   return (
     EDITORIAL_HOME_TABS.find((tab) => tab.id === tabId)?.watermark ?? '01'
   );

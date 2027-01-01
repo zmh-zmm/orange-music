@@ -21,6 +21,7 @@ interface Props {
   size?: 'xs' | 'sm' | 'md' | 'lg';
   isFavorite?: boolean;
   showFavoriteBadge?: boolean;
+  cleanGallery?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -30,6 +31,7 @@ const props = withDefaults(defineProps<Props>(), {
   size: 'md',
   isFavorite: false,
   showFavoriteBadge: true,
+  cleanGallery: false,
 });
 
 const proceduralMeta = computed(() => {
@@ -72,6 +74,7 @@ const romanPillClass = computed(() => {
 });
 
 const radiusClass = computed(() => {
+  if (props.cleanGallery) return 'rounded-[6px]';
   if (props.size === 'xs') return 'rounded-[12px]';
   if (props.size === 'sm') return 'rounded-[15px]';
   if (props.size === 'lg') return 'rounded-[22px]';
@@ -82,10 +85,11 @@ const radiusClass = computed(() => {
 <template>
   <div
     class="relative aspect-square overflow-hidden select-none shrink-0 bg-[#1B1D24]"
-    :class="radiusClass"
+    :class="[radiusClass, cleanGallery ? 'border border-[var(--rule-editorial)]' : '']"
     :style="{
-      boxShadow:
-        size === 'lg'
+      boxShadow: cleanGallery
+        ? 'none'
+        : size === 'lg'
           ? 'inset 0 0 0 1px rgba(255,255,255,0.18), 0 18px 36px -10px rgba(14,16,21,0.46)'
           : 'inset 0 0 0 1px rgba(255,255,255,0.14), 0 8px 18px -6px rgba(28,25,23,0.22)',
     }"
@@ -98,9 +102,11 @@ const radiusClass = computed(() => {
         loading="eager"
         decoding="async"
         draggable="false"
-        class="w-full h-full object-cover select-none contrast-[1.03] saturate-[0.94] brightness-[0.95] transition-transform duration-500 group-hover:scale-[1.04]"
+        class="w-full h-full object-cover select-none transition-transform duration-500 group-hover:scale-[1.04]"
+        :class="cleanGallery ? '' : 'contrast-[1.03] saturate-[0.94] brightness-[0.95]'"
       />
       <div
+        v-if="!cleanGallery"
         class="pointer-events-none absolute inset-0"
         style="
           background:
@@ -160,6 +166,7 @@ const radiusClass = computed(() => {
 
     <!-- 极细黑胶唱片内边缘高光 -->
     <div
+      v-if="!cleanGallery"
       class="pointer-events-none absolute inset-0"
       :class="radiusClass"
       style="box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14)"
@@ -167,7 +174,7 @@ const radiusClass = computed(() => {
 
     <!-- 左上角极细编目印记（暖橙点 + 等宽作品编号，xs 缩略图隐藏保持干净，1024px 严格防溢出） -->
     <div
-      v-if="size !== 'xs'"
+      v-if="size !== 'xs' && !cleanGallery"
       class="pointer-events-none absolute inline-flex items-center min-w-0 rounded-full bg-black/48 backdrop-blur-sm font-mono font-medium tracking-wider text-white/95 uppercase"
       :class="[
         size === 'lg'
@@ -189,7 +196,7 @@ const radiusClass = computed(() => {
 
     <!-- 右上角收藏微星标 -->
     <div
-      v-if="showFavoriteBadge && isFavorite && size !== 'xs' && size !== 'lg'"
+      v-if="showFavoriteBadge && isFavorite && size !== 'xs' && size !== 'lg' && !cleanGallery"
       class="pointer-events-none absolute top-2 right-2 w-6 h-6 rounded-full bg-black/48 backdrop-blur-sm flex items-center justify-center text-[#FB7185]"
     >
       <Heart class="w-3 h-3 fill-current" />
@@ -197,7 +204,7 @@ const radiusClass = computed(() => {
 
     <!-- 右下角古典罗马数字难度微章 (I–V) -->
     <div
-      v-if="romanBadge && size !== 'xs'"
+      v-if="romanBadge && size !== 'xs' && !cleanGallery"
       class="pointer-events-none absolute max-w-[calc(100%-16px)] rounded-full font-serif font-bold tracking-widest backdrop-blur-sm leading-none"
       :class="[
         romanPillClass,

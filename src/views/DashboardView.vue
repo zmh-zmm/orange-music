@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import VChart from 'vue-echarts';
 import {
@@ -30,6 +30,19 @@ const { locale } = useLocale();
 const latest = computed(() => libraryStore.latestReport);
 const avgDims = computed(() => libraryStore.averageDimensions);
 const isDark = computed(() => themeStore.isDark);
+
+const showDemoReports = ref(false);
+const hasRealReports = computed(() => libraryStore.realReports.length > 0);
+const hasDemoReports = computed(() => libraryStore.reports.some((r) => r.isDemo));
+const displayedReports = computed(() => {
+  if (hasRealReports.value) {
+    return libraryStore.realReports.slice(0, 5);
+  }
+  if (showDemoReports.value) {
+    return libraryStore.reports.filter((r) => r.isDemo).slice(0, 5);
+  }
+  return [];
+});
 
 const continueScoreId = computed(
   () => latest.value?.scoreId || libraryStore.selectedScoreId || 'builtin-twinkle'
@@ -117,7 +130,7 @@ const calendarOption = computed(() => {
       itemStyle: {
         color: dark ? '#22252E' : '#EDE7DC',
         borderWidth: 2.5,
-        borderColor: dark ? '#191B22' : '#FFFFFF',
+        borderColor: dark ? '#181B23' : '#FAF7F1',
         borderRadius: 3,
       },
       yearLabel: { show: false },
@@ -273,6 +286,7 @@ async function handleSeedDemo(): Promise<void> {
 }
 
 async function handleClearDemo(): Promise<void> {
+  showDemoReports.value = false;
   await libraryStore.clearDemoData();
   uiStore.showToast(msg.common.clearDemoToast, 'success');
 }
@@ -312,8 +326,8 @@ function formatTime(epoch: number): string {
       </button>
     </div>
 
-    <!-- 1. 声学工作室多光斑氛围 Hero 成长大卡（桌面宽幅横向舒展） -->
-    <section class="studio-hero-card p-4 lg:p-6">
+    <!-- 1. 出版级手稿 Hero 成长面板（1px 炭墨细边框 + 清爽指标带） -->
+    <section class="editorial-desk-panel p-4 lg:p-6">
       <div class="flex items-start justify-between gap-2 mb-3 lg:mb-4">
         <div class="min-w-0">
           <div class="text-xs lg:text-[14px] font-medium text-[var(--text-body)]">
@@ -335,7 +349,7 @@ function formatTime(epoch: number): string {
           <span>{{ msg.dashboard.seedDemoBtn }}</span>
         </button>
         <div
-          v-else-if="libraryStore.hasDemoOnlyData || libraryStore.hasAnyDemoData"
+          v-else-if="(showDemoReports || hasRealReports) && (libraryStore.hasDemoOnlyData || libraryStore.hasAnyDemoData)"
           class="flex flex-wrap items-center justify-end gap-2 shrink-0"
         >
           <span
@@ -361,8 +375,8 @@ function formatTime(epoch: number): string {
 
       <!-- 中部 3 列横向核心指标 -->
       <div
-        class="grid grid-cols-3 gap-2 rounded-2xl px-3 py-2.5 lg:px-4 lg:py-3.5 mb-3.5"
-        :style="{ backgroundColor: 'var(--bg-subtle)' }"
+        class="grid grid-cols-3 gap-2 rounded-xl px-3 py-2.5 lg:px-4 lg:py-3.5 mb-3.5 border"
+        :style="{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--rule-editorial)' }"
       >
         <div class="min-w-0">
           <div class="text-[11px] lg:text-[13.5px] font-medium text-[var(--text-muted)] truncate">{{ msg.dashboard.streakLabel }}</div>
@@ -381,7 +395,7 @@ function formatTime(epoch: number): string {
 
         <div
           class="min-w-0 border-x px-2 lg:px-4"
-          :style="{ borderColor: 'var(--border-card)' }"
+          :style="{ borderColor: 'var(--rule-editorial)' }"
         >
           <div class="text-[11px] lg:text-[13.5px] font-medium text-[var(--text-muted)] truncate">{{ msg.dashboard.totalMinutesLabel }}</div>
           <div class="text-lg lg:text-2xl font-bold tabular-nums leading-tight mt-0.5 text-[var(--text-main)]">
@@ -414,34 +428,45 @@ function formatTime(epoch: number): string {
         </div>
       </div>
 
-      <!-- 底部双行动按钮（平板与桌面端限制合理定宽，彻底消灭 750px 满宽红香肠） -->
-      <div class="flex items-center gap-2 md:flex-wrap md:gap-3">
-        <button
-          type="button"
-          data-testid="dashboard-continue-btn"
-          class="btn-brand-glow flex-1 md:flex-none md:min-w-[14rem] md:max-w-[26rem] min-w-0 h-10 md:h-11 px-3.5 md:px-6 rounded-xl text-xs md:text-[0.9rem] font-bold flex items-center justify-center gap-1.5"
-          @click="startContinuing('practice')"
+      <!-- 当前练习曲目清晰标题条 + 双行动按钮（不硬塞长曲名在按钮内） -->
+      <div class="space-y-2.5">
+        <div
+          data-testid="dashboard-continue-score-label"
+          class="text-xs lg:text-[14px] font-medium text-[var(--text-body)] flex items-baseline gap-1.5"
         >
-          <Play class="w-3.5 h-3.5 md:w-4 md:h-4 fill-current shrink-0" />
-          <span class="truncate">{{ msg.dashboard.continuePractice }}: {{ continueScoreTitle }}</span>
-        </button>
+          <span class="text-[var(--text-muted)] shrink-0">{{ msg.library.todayFocusLabel }}:</span>
+          <span class="font-display font-semibold text-[var(--text-main)]">{{ continueScoreTitle }}</span>
+        </div>
 
-        <button
-          type="button"
-          class="h-10 md:h-11 px-3.5 md:px-6 rounded-xl text-xs md:text-[0.9rem] font-semibold flex items-center justify-center gap-1.5 shrink-0 press-feedback"
-          :style="{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }"
-          @click="startContinuing('assessment')"
-        >
-          <Target class="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
-          <span>{{ msg.dashboard.goAssessment }}</span>
-        </button>
+        <div class="flex items-center gap-2 md:flex-wrap md:gap-3">
+          <button
+            type="button"
+            data-testid="dashboard-continue-btn"
+            class="btn-brand-glow flex-1 md:flex-none md:min-w-[14rem] md:max-w-[26rem] min-w-0 h-10 md:h-11 px-4 md:px-6 rounded-xl text-xs md:text-[0.9rem] font-bold flex items-center justify-center gap-2 whitespace-nowrap"
+            @click="startContinuing('practice')"
+          >
+            <Play class="w-3.5 h-3.5 md:w-4 md:h-4 fill-current shrink-0" />
+            <span>{{ msg.dashboard.continuePractice }}</span>
+            <ArrowRight class="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            class="h-10 md:h-11 px-3.5 md:px-6 rounded-xl text-xs md:text-[0.9rem] font-semibold flex items-center justify-center gap-1.5 shrink-0 press-feedback border"
+            :style="{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--rule-editorial)', color: 'var(--text-main)' }"
+            @click="startContinuing('assessment')"
+          >
+            <Target class="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
+            <span>{{ msg.dashboard.goAssessment }}</span>
+          </button>
+        </div>
       </div>
     </section>
 
     <!-- 平板与桌面双栏总览（左 5 栏五维雷达 + 右 7 栏年度热力图与近期测评） -->
     <div class="grid grid-cols-1 md:grid-cols-12 gap-3.5 lg:gap-5 md:items-start">
       <!-- 2. 五维演奏能力雷达卡（左 5 栏） -->
-      <section class="md:col-span-5 piano-card p-4 lg:p-5 space-y-2.5 md:order-1">
+      <section class="md:col-span-5 editorial-desk-panel p-4 lg:p-5 space-y-2.5 md:order-1">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <h2 class="text-[15px] lg:text-[17px] font-semibold text-[var(--text-main)]">{{ msg.dashboard.radarTitle }}</h2>
@@ -521,7 +546,7 @@ function formatTime(epoch: number): string {
 
       <!-- 右 7 栏：3. 练琴日历热力图 + 4. 近期测评记录 -->
       <div class="md:col-span-7 space-y-3.5 lg:space-y-5 md:order-2">
-        <section class="piano-card p-4 lg:p-5">
+        <section class="editorial-desk-panel p-4 lg:p-5">
           <div class="flex items-center justify-between gap-2 mb-1">
             <div>
               <h2 class="text-[15px] lg:text-[17px] font-semibold text-[var(--text-main)]">{{ msg.dashboard.calendarTitle }}</h2>
@@ -562,38 +587,66 @@ function formatTime(epoch: number): string {
           </p>
         </section>
 
-        <!-- 近期测评记录卡 -->
-        <section class="piano-card overflow-hidden">
+        <!-- 近期测评记录卡（空态诚实留白 + 可切换示例数据隔离） -->
+        <section class="editorial-desk-panel overflow-hidden">
           <div
-            class="px-4 py-3 lg:px-5 lg:py-3.5 border-b flex items-center justify-between"
-            :style="{ borderColor: 'var(--border-card)' }"
+            class="px-4 py-3 lg:px-5 lg:py-3.5 border-b flex items-center justify-between gap-2"
+            :style="{ borderColor: 'var(--rule-editorial)' }"
           >
             <h2 class="text-[15px] lg:text-[17px] font-semibold text-[var(--text-main)]">{{ msg.dashboard.recentReportsTitle }}</h2>
+            <div class="flex items-center gap-3 shrink-0">
+              <button
+                v-if="!hasRealReports && hasDemoReports"
+                type="button"
+                data-testid="dashboard-demo-toggle"
+                class="min-h-[36px] px-2.5 rounded-full text-xs lg:text-[13px] font-semibold border transition-colors press-feedback focus-ring"
+                :style="{
+                  backgroundColor: showDemoReports ? 'var(--brand-soft)' : 'var(--bg-subtle)',
+                  borderColor: 'var(--rule-editorial)',
+                  color: showDemoReports ? 'var(--brand-ink)' : 'var(--text-body)',
+                }"
+                @click="showDemoReports = !showDemoReports"
+              >
+                {{ showDemoReports ? msg.dashboard.hideDemoReportsBtn : msg.dashboard.viewDemoReportsBtn }}
+              </button>
+              <button
+                type="button"
+                data-testid="dashboard-all-archives-btn"
+                class="min-h-[40px] px-2 -mx-2 inline-flex items-center gap-0.5 text-xs lg:text-[14px] font-semibold rounded-lg press-feedback focus-ring"
+                :style="{ color: 'var(--brand-ink)' }"
+                @click="router.push('/recordings')"
+              >
+                <span>{{ msg.dashboard.allArchivesBtn }}</span>
+                <ArrowRight class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-if="displayedReports.length === 0"
+            data-testid="dashboard-reports-empty"
+            class="p-6 text-center space-y-3"
+          >
+            <p class="text-xs lg:text-[14px] text-[var(--text-body)] leading-relaxed">
+              {{ msg.dashboard.noRealReportsHint }}
+            </p>
             <button
               type="button"
-              data-testid="dashboard-all-archives-btn"
-              class="min-h-[40px] px-2 -mx-2 inline-flex items-center gap-0.5 text-xs lg:text-[14px] font-semibold rounded-lg press-feedback focus-ring"
-              :style="{ color: 'var(--brand-ink)' }"
-              @click="router.push('/recordings')"
+              class="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl text-xs lg:text-[13.5px] font-semibold press-feedback focus-ring"
+              :style="{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-ink)' }"
+              @click="startContinuing('assessment')"
             >
-              <span>{{ msg.dashboard.allArchivesBtn }}</span>
-              <ArrowRight class="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+              <Target class="w-3.5 h-3.5" />
+              <span>{{ msg.dashboard.goAssessOneBtn }}</span>
             </button>
           </div>
 
-          <div
-            v-if="libraryStore.reports.length === 0"
-            class="p-6 text-center text-xs lg:text-[14px] text-[var(--text-body)]"
-          >
-            {{ msg.dashboard.noReportsHint }}
-          </div>
-
-          <div v-else class="divide-y" :style="{ borderColor: 'var(--border-card)' }">
+          <div v-else class="divide-y" :style="{ borderColor: 'var(--rule-editorial)' }">
             <div
-              v-for="rpt in libraryStore.reports.slice(0, 5)"
+              v-for="rpt in displayedReports"
               :key="rpt.id"
               class="px-4 py-3 lg:px-5 lg:py-3.5 flex items-center justify-between gap-2.5"
-              :style="{ borderColor: 'var(--border-card)' }"
+              :style="{ borderColor: 'var(--rule-editorial)' }"
             >
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5">
