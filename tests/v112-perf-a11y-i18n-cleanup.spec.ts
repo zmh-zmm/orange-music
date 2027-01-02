@@ -240,7 +240,11 @@ describe('v1.2.0 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
       resolve(ROOT, 'src/components/desktop/DesktopEditorialHome.vue'),
       'utf8'
     );
-    expect(homeSrc).toContain('msg.library.barsUnit');
+    const detailSheetSrc = readFileSync(
+      resolve(ROOT, 'src/components/ScoreDetailSheet.vue'),
+      'utf8'
+    );
+    expect(detailSheetSrc).toContain('msg.library.barsUnit');
     expect(homeSrc).not.toMatch(/locale === 'en-US' \? 'm' : '小节'/);
 
     const srcFiles = walkFiles(resolve(ROOT, 'src'), ['.ts', '.vue', '.css']);
@@ -262,8 +266,8 @@ describe('v1.2.0 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.3.4');
-    expect(APP_CONFIG.version).toBe('v1.3.4');
+    expect(pkg.version).toBe('1.3.5');
+    expect(APP_CONFIG.version).toBe('v1.3.5');
 
     const rootLicense = readFileSync(resolve(ROOT, 'LICENSE'));
     const publicLicense = readFileSync(resolve(ROOT, 'public/LICENSE.txt'));
@@ -272,12 +276,12 @@ describe('v1.2.0 Perf Slimming, A11y Stack, Routing & Cleanup', () => {
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(publicCredits).toBe(rootCredits);
-    expect(rootCredits).toContain('v1.3.4');
+    expect(rootCredits).toContain('v1.3.5');
 
     expect(readFileSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'), 'utf8')).toContain(
-      'v1.3.4'
+      'v1.3.5'
     );
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.3.4');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.3.4');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.3.5');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.3.5');
   });
 });

@@ -65,13 +65,6 @@ const latestLocalizedTitle = computed(() => {
   );
 });
 
-const greetingText = computed(() => {
-  const hour = new Date().getHours();
-  if (hour < 12) return msg.dashboard.greetingMorning;
-  if (hour < 18) return msg.dashboard.greetingAfternoon;
-  return msg.dashboard.greetingEvening;
-});
-
 const calendarRange = computed(() => {
   const end = new Date();
   const start = new Date(end.getTime() - 90 * 86_400_000);
@@ -79,11 +72,6 @@ const calendarRange = computed(() => {
   const daysFromMonday = (start.getDay() + 6) % 7;
   start.setDate(start.getDate() - daysFromMonday);
   return [formatDateKey(start.getTime()), formatDateKey(end.getTime())];
-});
-
-const weeklySessionCount = computed(() => {
-  const cutoff = Date.now() - 7 * 86_400_000;
-  return libraryStore.realReports.filter((r) => r.createdAt >= cutoff).length;
 });
 
 const calendarOption = computed(() => {
@@ -304,7 +292,7 @@ function formatTime(epoch: number): string {
     <!-- 极简「练琴档案」页眉 + 仅手机端右上齿轮（平板与桌面顶栏已有设置齿轮，不重复渲染） -->
     <div class="flex items-center justify-between gap-2">
       <div class="min-w-0">
-        <h1 class="text-[19px] md:font-display md:text-[1.5rem] lg:text-[1.625rem] font-bold tracking-tight text-[var(--text-main)] truncate">
+        <h1 class="text-[22px] md:font-display md:text-[1.75rem] lg:text-[2rem] font-bold tracking-tight text-[var(--text-main)] truncate">
           {{ msg.nav.dashboard }}
         </h1>
       </div>
@@ -330,10 +318,10 @@ function formatTime(epoch: number): string {
     <section class="editorial-desk-panel p-4 lg:p-6">
       <div class="flex items-start justify-between gap-2 mb-3 lg:mb-4">
         <div class="min-w-0">
-          <div class="text-xs lg:text-[14px] font-medium text-[var(--text-body)]">
-            {{ greetingText }} · {{ msg.dashboard.dailyGoalLabel }} {{ libraryStore.settings.dailyGoalMinutes }} {{ msg.common.minUnit }}
+          <div class="text-xs lg:text-[14px] font-medium text-[var(--text-muted)]">
+            {{ msg.dashboard.dailyGoalLabel }} {{ libraryStore.settings.dailyGoalMinutes }} {{ msg.common.minUnit }}
           </div>
-          <div class="text-[18px] lg:text-[22px] font-bold tracking-tight truncate mt-0.5 text-[var(--text-main)]">
+          <div class="text-[20px] lg:text-[24px] font-display font-bold tracking-tight truncate mt-0.5 text-[var(--text-main)]">
             {{ libraryStore.displayUserName }}
           </div>
         </div>
@@ -380,7 +368,7 @@ function formatTime(epoch: number): string {
       >
         <div class="min-w-0">
           <div class="text-[11px] lg:text-[13.5px] font-medium text-[var(--text-muted)] truncate">{{ msg.dashboard.streakLabel }}</div>
-          <div class="text-lg lg:text-2xl font-bold tabular-nums leading-tight mt-0.5 text-[var(--text-main)]">
+          <div class="text-xl lg:text-[1.75rem] font-bold tabular-nums leading-tight mt-0.5 text-[var(--text-main)]">
             {{ libraryStore.consecutiveDays }}
             <span class="text-xs lg:text-[14px] font-normal text-[var(--text-muted)]">{{ msg.common.dayUnit }}</span>
           </div>
@@ -398,7 +386,7 @@ function formatTime(epoch: number): string {
           :style="{ borderColor: 'var(--rule-editorial)' }"
         >
           <div class="text-[11px] lg:text-[13.5px] font-medium text-[var(--text-muted)] truncate">{{ msg.dashboard.totalMinutesLabel }}</div>
-          <div class="text-lg lg:text-2xl font-bold tabular-nums leading-tight mt-0.5 text-[var(--text-main)]">
+          <div class="text-xl lg:text-[1.75rem] font-bold tabular-nums leading-tight mt-0.5 text-[var(--text-main)]">
             {{ libraryStore.totalPracticeMinutes }}
             <span class="text-xs lg:text-[14px] font-normal text-[var(--text-muted)]">{{ msg.common.minShort }}</span>
           </div>
@@ -411,7 +399,7 @@ function formatTime(epoch: number): string {
             class="flex items-baseline gap-1 mt-0.5 text-[var(--text-main)] leading-tight"
           >
             <template v-if="latest">
-              <span class="text-lg lg:text-2xl font-bold tabular-nums">
+              <span class="text-xl lg:text-[1.75rem] font-bold tabular-nums">
                 {{ latest.overallScore }}
               </span>
               <span class="text-xs lg:text-[14px] font-normal text-[var(--text-muted)] tabular-nums">
@@ -469,9 +457,9 @@ function formatTime(epoch: number): string {
       <section class="md:col-span-5 editorial-desk-panel p-4 lg:p-5 space-y-2.5 md:order-1">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <h2 class="text-[15px] lg:text-[17px] font-semibold text-[var(--text-main)]">{{ msg.dashboard.radarTitle }}</h2>
-            <p class="text-xs lg:text-[13.5px] text-[var(--text-body)] truncate mt-0.5">
-              {{ latest ? `${msg.dashboard.radarLatestPrefix}: ${latestLocalizedTitle}` : msg.dashboard.radarNoRecord }}
+            <h2 class="text-[16px] lg:text-[18px] font-bold text-[var(--text-main)]">{{ msg.dashboard.radarTitle }}</h2>
+            <p v-if="latest" class="text-xs lg:text-[13.5px] text-[var(--text-body)] truncate mt-0.5">
+              {{ `${msg.dashboard.radarLatestPrefix}: ${latestLocalizedTitle}` }}
             </p>
           </div>
           <div
@@ -547,13 +535,8 @@ function formatTime(epoch: number): string {
       <!-- 右 7 栏：3. 练琴日历热力图 + 4. 近期测评记录 -->
       <div class="md:col-span-7 space-y-3.5 lg:space-y-5 md:order-2">
         <section class="editorial-desk-panel p-4 lg:p-5">
-          <div class="flex items-center justify-between gap-2 mb-1">
-            <div>
-              <h2 class="text-[15px] lg:text-[17px] font-semibold text-[var(--text-main)]">{{ msg.dashboard.calendarTitle }}</h2>
-              <p class="text-xs lg:text-[13.5px] text-[var(--text-body)] mt-0.5">
-                {{ msg.dashboard.calendarSubPrefix }} {{ weeklySessionCount }} {{ msg.dashboard.calendarSubMid }}
-              </p>
-            </div>
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <h2 class="text-[16px] lg:text-[18px] font-bold text-[var(--text-main)]">{{ msg.dashboard.calendarTitle }}</h2>
 
             <div class="flex items-center gap-1 text-[11px] lg:text-[13px] font-medium text-[var(--text-muted)] shrink-0">
               <span>{{ msg.dashboard.calendarLess }}</span>
@@ -576,15 +559,6 @@ function formatTime(epoch: number): string {
           <div class="w-full h-[152px] lg:h-[168px]">
             <VChart :key="locale" :option="calendarOption" autoresize />
           </div>
-
-          <p
-            v-if="libraryStore.activityByDay.length === 0"
-            data-testid="dashboard-calendar-empty-hint"
-            class="mt-2 rounded-xl px-3 py-2 text-xs lg:text-[13.5px] leading-relaxed text-[var(--text-body)]"
-            :style="{ backgroundColor: 'var(--bg-subtle)' }"
-          >
-            {{ msg.dashboard.calendarEmptyHint }}
-          </p>
         </section>
 
         <!-- 近期测评记录卡（空态诚实留白 + 可切换示例数据隔离） -->
@@ -593,7 +567,7 @@ function formatTime(epoch: number): string {
             class="px-4 py-3 lg:px-5 lg:py-3.5 border-b flex items-center justify-between gap-2"
             :style="{ borderColor: 'var(--rule-editorial)' }"
           >
-            <h2 class="text-[15px] lg:text-[17px] font-semibold text-[var(--text-main)]">{{ msg.dashboard.recentReportsTitle }}</h2>
+            <h2 class="text-[16px] lg:text-[18px] font-bold text-[var(--text-main)]">{{ msg.dashboard.recentReportsTitle }}</h2>
             <div class="flex items-center gap-3 shrink-0">
               <button
                 v-if="!hasRealReports && hasDemoReports"

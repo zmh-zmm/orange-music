@@ -249,14 +249,14 @@ describe('v1.3.1 Unified Editorial Navigation, Featured Welcome, Course Layout &
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.3.4');
-    expect(APP_CONFIG.version).toBe('v1.3.4');
+    expect(pkg.version).toBe('1.3.5');
+    expect(APP_CONFIG.version).toBe('v1.3.5');
 
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     const notices = readFileSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'), 'utf8');
     expect(rootCredits).toBe(publicCredits);
-    expect(rootCredits).toContain('v1.3.4');
-    expect(notices).toContain('v1.3.4');
+    expect(rootCredits).toContain('v1.3.5');
+    expect(notices).toContain('v1.3.5');
   });
 });

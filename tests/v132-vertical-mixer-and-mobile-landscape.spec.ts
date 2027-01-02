@@ -39,7 +39,7 @@ function makeTestRouter() {
   });
 }
 
-describe('v1.3.4 Editorial Vertical Mixer, Pinned Studio Keyboard & Mobile Landscape Rail', () => {
+describe('v1.3.5 Editorial Vertical Mixer, Pinned Studio Keyboard & Mobile Landscape Rail', () => {
   beforeEach(() => {
     localStorage.clear();
     setActivePinia(createPinia());
@@ -213,7 +213,7 @@ describe('v1.3.4 Editorial Vertical Mixer, Pinned Studio Keyboard & Mobile Lands
     expect(PracticeView).toBeTruthy();
   });
 
-  it('5. SegmentedControl 滑块 data-active-index 与 aria-checked="true" 严格同步，且全仓版本同步 1.3.4', async () => {
+  it('5. SegmentedControl 滑块 data-active-index 与 aria-checked="true" 严格同步，且全仓版本同步 1.3.5', async () => {
     const wrapper = mount(SegmentedControl, {
       props: {
         modelValue: 'practice',
@@ -246,14 +246,14 @@ describe('v1.3.4 Editorial Vertical Mixer, Pinned Studio Keyboard & Mobile Lands
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.3.4');
-    expect(APP_CONFIG.version).toBe('v1.3.4');
+    expect(pkg.version).toBe('1.3.5');
+    expect(APP_CONFIG.version).toBe('v1.3.5');
 
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     const notices = readFileSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'), 'utf8');
     expect(rootCredits).toBe(publicCredits);
-    expect(rootCredits).toContain('v1.3.4');
-    expect(notices).toContain('v1.3.4');
+    expect(rootCredits).toContain('v1.3.5');
+    expect(notices).toContain('v1.3.5');
   });
 });

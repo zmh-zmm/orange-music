@@ -389,11 +389,11 @@ describe('v1.2.0 Audio Quality Remaster, DSP Refactor & Mobile Filter Chip Fix',
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.3.4');
-    expect(APP_CONFIG.version).toBe('v1.3.4');
+    expect(pkg.version).toBe('1.3.5');
+    expect(APP_CONFIG.version).toBe('v1.3.5');
 
     const notices = fs.readFileSync(path.join(ROOT, 'public/THIRD_PARTY_NOTICES.txt'), 'utf8');
-    expect(notices).toContain('v1.3.4');
+    expect(notices).toContain('v1.3.5');
     expect(notices).toContain('HybridReverb2');
     expect(notices).toContain('CC-BY-SA 4.0');
   });

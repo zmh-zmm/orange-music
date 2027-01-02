@@ -302,14 +302,9 @@ function handleResetMix(): void {
       <div class="flex items-center justify-between gap-2 pb-2 border-b" :style="{ borderColor: 'var(--rule-editorial)' }">
         <div class="min-w-0 flex items-center gap-2">
           <SlidersHorizontal class="w-4 h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
-          <div class="min-w-0">
-            <h2 class="text-[14px] lg:text-[15px] font-semibold text-[var(--text-main)] truncate">
-              {{ msg.instrument.mixer.channelsTitle }}
-            </h2>
-            <p v-if="!uiStore.isCompactLandscape" class="text-[11px] lg:text-[12.5px] text-[var(--text-muted)] truncate">
-              {{ msg.instrument.mixer.channelsSubtitle }}
-            </p>
-          </div>
+          <h2 class="text-[15px] lg:text-[16.5px] font-bold text-[var(--text-main)] truncate">
+            {{ msg.instrument.mixer.channelsTitle }}
+          </h2>
         </div>
       </div>
 
@@ -331,8 +326,8 @@ function handleResetMix(): void {
           }"
         >
           <span
-            class="text-[11px] lg:text-[12px] font-mono font-bold tabular-nums text-[var(--text-main)] cursor-pointer select-none"
-            :title="row.label"
+            class="text-[12.5px] lg:text-[13.5px] font-mono font-bold tabular-nums text-[var(--text-main)] cursor-pointer select-none"
+            :title="`${row.label} · ${row.subtitle}`"
             @dblclick="resetChannel(row.key)"
           >
             {{ Math.round(instrumentStore.channelGains[row.key] * 100) }}%
@@ -387,12 +382,15 @@ function handleResetMix(): void {
             />
           </div>
 
-          <div class="w-full px-1 text-center space-y-1">
-            <div class="text-[11px] lg:text-[12px] font-semibold text-[var(--text-main)] truncate" :title="row.label">
-              {{ row.shortLabel }}
-            </div>
-            <div class="text-[10px] text-[var(--text-muted)] truncate leading-tight" :title="row.subtitle">
-              {{ row.subtitle }}
+          <div class="w-full px-1 text-center space-y-1.5">
+            <div class="text-[12px] lg:text-[13px] font-bold text-[var(--text-main)] truncate" :title="`${row.label} · ${row.subtitle}`">
+              {{ row.shortLabel }}<span
+                v-if="
+                  row.trackId &&
+                  (row.trackId === 1 ? instrumentStore.track1.noteCount : instrumentStore.track2.noteCount) > 0
+                "
+                class="ml-0.5 text-[11px] font-mono font-semibold text-[var(--brand-ink)] tabular-nums"
+              >({{ row.trackId === 1 ? instrumentStore.track1.noteCount : instrumentStore.track2.noteCount }})</span>
             </div>
             <div class="flex items-center justify-center gap-1 pt-0.5">
               <button
@@ -445,7 +443,7 @@ function handleResetMix(): void {
           }"
         >
           <span
-            class="text-[11px] lg:text-[12px] font-mono font-bold tabular-nums text-[var(--brand-ink)] cursor-pointer select-none"
+            class="text-[12.5px] lg:text-[13.5px] font-mono font-bold tabular-nums text-[var(--brand-ink)] cursor-pointer select-none"
             :title="msg.instrument.mixer.masterChannel"
             @dblclick="resetMasterVolume"
           >
@@ -489,12 +487,9 @@ function handleResetMix(): void {
             />
           </div>
 
-          <div class="w-full px-1 text-center space-y-1">
-            <div class="text-[11px] lg:text-[12px] font-bold text-[var(--brand-ink)] truncate">
+          <div class="w-full px-1 text-center space-y-1.5">
+            <div class="text-[12px] lg:text-[13px] font-bold text-[var(--brand-ink)] truncate" :title="msg.instrument.mixer.masterChannel">
               MASTER
-            </div>
-            <div class="text-[10px] text-[var(--brand-ink)] opacity-80 truncate leading-tight">
-              {{ msg.instrument.mixer.masterChannel }}
             </div>
             <div class="flex items-center justify-center pt-0.5">
               <button
@@ -636,7 +631,7 @@ function handleResetMix(): void {
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 min-w-0">
             <Waves class="w-4 h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
-            <h2 class="text-[13.5px] lg:text-[14.5px] font-semibold text-[var(--text-main)] truncate">
+            <h2 class="text-[14.5px] lg:text-[16px] font-bold text-[var(--text-main)] truncate">
               {{ msg.instrument.mixer.reverbTitle }}
             </h2>
           </div>
@@ -690,7 +685,7 @@ function handleResetMix(): void {
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 min-w-0">
             <AudioLines class="w-4 h-4 shrink-0" :style="{ color: 'var(--brand-ink)' }" />
-            <h2 class="text-[13.5px] lg:text-[14.5px] font-semibold text-[var(--text-main)] truncate">
+            <h2 class="text-[14.5px] lg:text-[16px] font-bold text-[var(--text-main)] truncate">
               {{ msg.instrument.mixer.sculptTitle }}
             </h2>
           </div>

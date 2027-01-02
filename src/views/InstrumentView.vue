@@ -102,26 +102,6 @@ const timbreIcons: Record<InstrumentId, typeof Piano> = {
 
 const statusBadge = computed(() => {
   const st = instrumentStore.sampleStatus;
-  if (st === 'ready') {
-    if (instrumentStore.routing.primaryInstrument === 'grand_piano') {
-      if (instrumentStore.hdLayersReady) {
-        return {
-          text: msg.instrument.statusReady3Layer,
-          style: { backgroundColor: 'var(--color-correct-bg)', color: 'var(--color-correct)' },
-        };
-      }
-      if (instrumentStore.hdProgress < 100) {
-        return {
-          text: `${msg.instrument.statusEnhancingPrefix} ${instrumentStore.hdProgress}%`,
-          style: { backgroundColor: 'var(--color-correct-bg)', color: 'var(--color-correct)' },
-        };
-      }
-    }
-    return {
-      text: msg.instrument.statusReady,
-      style: { backgroundColor: 'var(--color-correct-bg)', color: 'var(--color-correct)' },
-    };
-  }
   if (st === 'loading') {
     return {
       text: `${msg.instrument.statusLoading} ${instrumentStore.sampleProgress}%`,
@@ -134,10 +114,7 @@ const statusBadge = computed(() => {
       style: { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-body)' },
     };
   }
-  return {
-    text: msg.instrument.statusIdle,
-    style: { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' },
-  };
+  return null;
 });
 
 const toneProfileOptions = computed<SegmentOption[]>(() => [
@@ -489,21 +466,20 @@ onBeforeUnmount(() => {
     <!-- 1. 桌面 / 平板 / 手机竖屏顶部区（shrink-0 绝不随中间工作区滚出首屏） -->
     <div v-else class="shrink-0 space-y-2">
       <div class="px-1 flex flex-col md:flex-row md:items-center md:justify-between gap-2 md:gap-4">
-        <div class="space-y-0.5 min-w-0">
+        <div class="min-w-0">
           <div class="flex items-center gap-2.5 lg:gap-3">
-            <h1 class="text-[18px] md:font-display md:text-[1.45rem] lg:text-[1.5rem] font-bold tracking-tight text-[var(--text-main)] truncate">
+            <h1 class="text-[20px] md:font-display md:text-[1.55rem] lg:text-[1.85rem] font-bold tracking-tight text-[var(--text-main)] truncate">
               {{ msg.instrument.pageTitle }}
             </h1>
             <span
+              v-if="statusBadge"
+              data-testid="instrument-status-badge"
               class="px-2.5 py-1 lg:px-3 lg:py-1 rounded-full text-[11px] md:text-[0.8rem] font-semibold shrink-0 tabular-nums"
               :style="statusBadge.style"
             >
               {{ statusBadge.text }}
             </span>
           </div>
-          <p class="text-xs md:text-[0.85rem] text-[var(--text-body)]">
-            {{ msg.instrument.pageSubtitle }}
-          </p>
         </div>
 
         <!-- 快捷联动入口（平板与桌面端右置） -->
@@ -689,11 +665,8 @@ onBeforeUnmount(() => {
             <component :is="timbreIcons[entry.id]" class="w-4 h-4 lg:w-[18px] lg:h-[18px]" />
           </div>
           <div class="min-w-0 flex-1">
-            <div class="text-[13px] lg:text-[15px] font-semibold truncate">
+            <div class="text-[14.5px] lg:text-[16px] font-bold truncate">
               {{ msg.instrument.timbreNames[entry.id] }}
-            </div>
-            <div class="text-[11px] lg:text-[13px] text-[var(--text-body)] truncate mt-0.5">
-              {{ msg.instrument.timbreSubtitles[entry.id] }}
             </div>
           </div>
         </button>
@@ -789,15 +762,10 @@ onBeforeUnmount(() => {
       <!-- 4.2 双音色叠加 Layer -->
       <div class="space-y-2.5 lg:space-y-3">
         <div class="flex items-center justify-between gap-3">
-          <div class="flex items-start gap-2 min-w-0 flex-1">
-            <Layers class="w-4 h-4 lg:w-[18px] lg:h-[18px] shrink-0 mt-0.5" :style="{ color: 'var(--brand-ink)' }" />
-            <div class="min-w-0 flex-1">
-              <div class="text-[13px] lg:text-[15px] font-semibold text-[var(--text-main)]">
-                {{ msg.instrument.layerTitle }}
-              </div>
-              <div class="text-[11px] lg:text-[13.5px] text-[var(--text-body)] leading-snug">
-                {{ msg.instrument.layerDesc }}
-              </div>
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            <Layers class="w-4 h-4 lg:w-[18px] lg:h-[18px] shrink-0" :style="{ color: 'var(--brand-ink)' }" />
+            <div class="text-[15px] lg:text-[16.5px] font-semibold text-[var(--text-main)] truncate">
+              {{ msg.instrument.layerTitle }}
             </div>
           </div>
           <ToggleSwitch
@@ -860,15 +828,10 @@ onBeforeUnmount(() => {
         :style="{ borderColor: 'var(--border-card)' }"
       >
         <div class="flex items-center justify-between gap-3">
-          <div class="flex items-start gap-2 min-w-0 flex-1">
-            <Split class="w-4 h-4 lg:w-[18px] lg:h-[18px] shrink-0 mt-0.5" :style="{ color: 'var(--brand-ink)' }" />
-            <div class="min-w-0 flex-1">
-              <div class="text-[13px] lg:text-[15px] font-semibold text-[var(--text-main)]">
-                {{ msg.instrument.splitTitle }}
-              </div>
-              <div class="text-[11px] lg:text-[13.5px] text-[var(--text-body)] leading-snug">
-                {{ msg.instrument.splitDesc }}
-              </div>
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            <Split class="w-4 h-4 lg:w-[18px] lg:h-[18px] shrink-0" :style="{ color: 'var(--brand-ink)' }" />
+            <div class="text-[15px] lg:text-[16.5px] font-semibold text-[var(--text-main)] truncate">
+              {{ msg.instrument.splitTitle }}
             </div>
           </div>
           <ToggleSwitch
@@ -942,12 +905,9 @@ onBeforeUnmount(() => {
     >
       <div class="space-y-3 lg:space-y-3.5">
         <div>
-          <h2 class="text-[14px] lg:text-[17px] font-semibold text-[var(--text-main)]">
+          <h2 class="text-[15px] lg:text-[16.5px] font-semibold text-[var(--text-main)]">
             {{ msg.instrument.recorderTitle }}
           </h2>
-          <p class="text-[11px] lg:text-[13.5px] text-[var(--text-body)] mt-0.5">
-            {{ msg.instrument.recorderSubtitle }}
-          </p>
         </div>
 
         <div

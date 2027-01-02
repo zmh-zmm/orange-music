@@ -861,12 +861,9 @@ function onFileChange(e: Event): void {
                 </span>
               </div>
 
-              <h3 class="mt-2 text-[15px] font-bold text-[var(--text-main)] leading-snug">
+              <h3 class="mt-2.5 font-display text-[16.5px] font-bold text-[var(--text-main)] leading-snug">
                 {{ locale === 'en-US' ? course.titleEn : course.titleZh }}
               </h3>
-              <p class="mt-1 text-xs text-[var(--text-body)] line-clamp-2 leading-relaxed">
-                {{ locale === 'en-US' ? course.summaryEn : course.summaryZh }}
-              </p>
             </div>
 
             <!-- 底部课程进度条 + 进入课程 -->

@@ -419,14 +419,6 @@ function switchToAssessmentFromCompletion(): void {
   sessionStore.startSession({ withMockAutoPlay: false });
 }
 
-function readGuideSeen(key: string): boolean {
-  try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(key) === 'seen';
-  } catch {
-    return false;
-  }
-}
-
 function markGuideSeen(key: string): void {
   try {
     if (typeof localStorage !== 'undefined') {
@@ -629,17 +621,6 @@ onMounted(() => {
     engineRuntime.instrument.preloadActive();
   }
 
-  if (
-    uiStore.isDesktopLayout &&
-    !uiStore.isCoarseTouchDevice &&
-    !readGuideSeen(PRACTICE_GUIDE_KEY) &&
-    !deviceStore.bleConnected &&
-    !deviceStore.usbConnected &&
-    sessionStore.mode === 'practice'
-  ) {
-    showQuickGuide.value = true;
-  }
-
   shortcutSubCleanup = engineRuntime.inputBus.onShortcut((sc) => {
     const activeViewer =
       uiStore.scoreNotationMode === 'jianpu'
@@ -691,16 +672,6 @@ watch(isExpanded, (expanded) => {
     // 手机横屏与触屏平板大谱架默认使用宽大好点的 37 键智能追踪，非触屏桌面默认自适应曲目音域
     expandedRangeMode.value =
       uiStore.isCompactStandViewport || uiStore.isCoarseTouchDevice ? '37' : 'adaptive';
-  }
-  if (
-    expanded &&
-    !uiStore.isCompactStandViewport &&
-    !uiStore.isCoarseTouchDevice &&
-    !readGuideSeen(STAND_GUIDE_KEY) &&
-    sessionStore.mode === 'practice' &&
-    !sessionStore.isSessionActive
-  ) {
-    showQuickGuide.value = true;
   }
 });
 

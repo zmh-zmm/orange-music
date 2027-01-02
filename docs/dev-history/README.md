@@ -1,6 +1,6 @@
-# Development History Archive (`v0.1` -> `v1.3.4`)
+# Development History Archive (`v0.1` -> `v1.3.5`)
 
-本目录归档了 **Orange Music** 从最初原型（`v0.1`）演进至 `v1.3.4` 的全部阶段性工程任务书与审评文档，用于追溯架构拆解、功能上线、视觉体系重塑与审计加固过程。
+本目录归档了 **Orange Music** 从最初原型（`v0.1`）演进至 `v1.3.5` 的全部阶段性工程任务书与审评文档，用于追溯架构拆解、功能上线、视觉体系重塑与审计加固过程。
 
 ## 版本演进脉络 / Version Timeline
 
@@ -38,3 +38,4 @@
 | **v1.3.2** | v1.3「一张谱桌」第 3 棒：`StudioMixerPanel.vue` 重构为 01 出版级 5 轨竖向推子台 + 并排立体声 L/R 竖向电平表（压缩高度至上半屏）；`InstrumentView.vue` 桌面/平板固定底部常驻钢琴（切乐器台/混音台不断音不卸载）；手机自然横屏（`844×390`）启用 `AppShell` 贴左 56px 竖向图标轨、琴房单行 44px 控制条（M1–M4 短名不截断）与 `76px` 紧凑琴键，平板（`768–1023px`）严格维持网页版缩小策略；手机曲馆筛选条增加右侧线性渐隐蒙版与 `>=44px` 触控热区，练琴竖屏头部精简并加固 `SegmentedControl` 滑块同步 | `PROMPT_V132_VERTICAL_MIXER_AND_MOBILE_LANDSCAPE.md` |
 | **v1.3.3** | v1.3「一张谱桌」第 4 棒（收官）：`DesktopEditorialHome.vue` 精选页 01–05 去重块化改用 `1px` 炭墨刻线与 5 种版式构图，02 谱例块升级 `editorial-notation-preview` 暗色自适应并移除页脚 `orange` 描边水印；`ScoreCoverArt.vue` 新增 `cleanGallery` 去除曲馆封面徽章/暗角/斜切，落地悬停「直接练」与 4 行独立作曲家美术馆陈列签；课程页升级为横向「乐章小节线教学大纲（`editorial-course-syllabus`）」；`DashboardView.vue` 全面改用 `editorial-desk-panel` 轻刻线面板、解除「继续练习」按钮长曲名挤压，并诚实隔离真实测评空态与可切换演示示例 | `PROMPT_V133_EDITORIAL_MANUSCRIPT_WHOLE_SITE.md` |
 | **v1.3.4** | 发布前最后一公里精修：`DashboardView.vue` 修复 0 真实测评折叠示例时顶部残留演示提示条矛盾，展开示例或混合留存才显示清理按钮；`DesktopEditorialHome.vue` 切换 `activeMode` 自动触发 `scrollResetSeq` 归零并仅在 `featured` 显示左侧阅读进度轨，清除曲馆/课程左缘 `00` 杂讯；精简 `secondaryInactiveHint` 文案并为 `StudioMixerPanel.vue` 推子台加上手机竖屏 `overflow-x-auto` + `min-w-[440px]` 横滑防挤；`LibraryView.vue` 收窄 `mobile-filter-chips-fade` 至 `w-5` 并用 `v-show` 常驻乐曲/课程消除横屏切换封面闪黑 | `PROMPT_V134_FINAL_POLISH_BEFORE_RELEASE.md` |
+| **v1.3.5** | 全站「去 AI 味」信息减法与出版级大字阶提升：`DesktopEditorialHome.vue` 删除 Hero 卖点副标题及第三个多余胶囊按钮并放大手写 `h1`（`4.6rem`–`6.85rem`），01–05 去眉标/解释段落改用纯编号+放大单行标题，曲馆卡片去 `BPM` 碎字行与页脚/续练条减负，课程大纲及手机课程页去除两行简介；`InstrumentView.vue` 与 `StudioMixerPanel.vue` 常态隐藏绿色就绪状态胶囊，删掉 6 大音色副标题、开关解释句、推子下冗余说明小字并放大通道字号；`DashboardView.vue` 删掉问候/雷达/日历多余副标题与底部提示条，放大核心指标；`PracticeView.vue` 取消默认自动弹出键盘引导横条（仅点 `?` 展开），完整保留谱纸右上角模式切换与命中/错音徽章 | `PROMPT_V135_DE_AI_TYPOGRAPHY_AND_CLEANUP.md` |

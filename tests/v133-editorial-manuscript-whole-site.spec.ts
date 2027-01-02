@@ -39,7 +39,7 @@ function makeTestRouter() {
   });
 }
 
-describe('v1.3.4 Editorial Manuscript Whole-Site Polish', () => {
+describe('v1.3.5 Editorial Manuscript Whole-Site Polish', () => {
   beforeEach(() => {
     localStorage.clear();
     setActivePinia(createPinia());
@@ -248,7 +248,7 @@ describe('v1.3.4 Editorial Manuscript Whole-Site Polish', () => {
     wrapper.unmount();
   });
 
-  it('6. 完整保留 v1.3.0–v1.3.2 核心成果，并同步全仓 1.3.4 / v1.3.4 与合规一致性', () => {
+  it('6. 完整保留 v1.3.0–v1.3.2 核心成果，并同步全仓 1.3.5 / v1.3.5 与合规一致性', () => {
     const css = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
     expect(css).toContain('OrangeHeroHandEn');
     expect(css).toContain('OrangeHeroHandZh');
@@ -258,8 +258,8 @@ describe('v1.3.4 Editorial Manuscript Whole-Site Polish', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.3.4');
-    expect(APP_CONFIG.version).toBe('v1.3.4');
+    expect(pkg.version).toBe('1.3.5');
+    expect(APP_CONFIG.version).toBe('v1.3.5');
 
     const rootLicense = readFileSync(resolve(ROOT, 'LICENSE'), 'utf8');
     const publicLicense = readFileSync(resolve(ROOT, 'public/LICENSE.txt'), 'utf8');
@@ -268,11 +268,11 @@ describe('v1.3.4 Editorial Manuscript Whole-Site Polish', () => {
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(rootCredits).toBe(publicCredits);
-    expect(rootCredits).toContain('v1.3.4');
+    expect(rootCredits).toContain('v1.3.5');
 
     const notices = readFileSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'), 'utf8');
-    expect(notices).toContain('v1.3.4');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.3.4');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.3.4');
+    expect(notices).toContain('v1.3.5');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.3.5');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.3.5');
   });
 });

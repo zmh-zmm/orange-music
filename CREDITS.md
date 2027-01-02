@@ -1,7 +1,7 @@
 # Credits & Third-Party Notices / 致谢与第三方声明
 
 > Copyright (c) 2026 Orange Music Contributors  
-> Version: `v1.3.4` · Licensed under **GNU Affero General Public License v3.0 (AGPL-3.0)**
+> Version: `v1.3.5` · Licensed under **GNU Affero General Public License v3.0 (AGPL-3.0)**
 
 Orange Music stands on the shoulders of generous open-source communities and public-domain cultural archives.
 

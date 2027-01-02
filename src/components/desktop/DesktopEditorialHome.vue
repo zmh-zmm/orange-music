@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   ArrowRight,
-  Flame,
   Heart,
   Play,
   Plus,
@@ -27,7 +26,6 @@ import {
   resolveHomeInitialMode,
   type HomeDisplayMode,
 } from '../../data/editorial-home';
-import { formatDateKey } from '../../utils/date';
 import { levelToRoman } from '../../engine/score/cover-generator';
 import { useLocale, useMessages } from '../../i18n';
 import { engineRuntime, useDeviceStore } from '../../stores/device';
@@ -375,11 +373,6 @@ const todayFocusScore = computed<UnifiedScoreItem | null>(() => {
   );
 });
 
-const todayMinutes = computed(() => {
-  const key = formatDateKey(Date.now());
-  return libraryStore.activityByDay.find((d) => d.dateKey === key)?.minutes ?? 0;
-});
-
 // 04 琴房音色状态（精选 01 试弹用）
 const toneProfileOptions = computed<Array<{ value: PianoToneProfile; label: string }>>(() => [
   { value: 'warm', label: msg.instrument.toneProfiles.warm },
@@ -609,7 +602,7 @@ onBeforeUnmount(() => {
               <div>
                 <h1
                   data-testid="editorial-hero-heading"
-                  class="font-hero-art text-[3.9rem] lg:text-[4.75rem] xl:text-[5.35rem] 2xl:text-[5.85rem] font-bold leading-[1.08] tracking-[0.02em] text-[var(--text-main)] select-none"
+                  class="font-hero-art text-[4.6rem] lg:text-[5.5rem] xl:text-[6.25rem] 2xl:text-[6.85rem] font-bold leading-[1.04] tracking-[0.02em] text-[var(--text-main)] select-none"
                 >
                   <span class="block">Orange</span>
                   <span class="block mt-0.5">{{ locale === 'en-US' ? 'plays' : '弹响' }}</span>
@@ -622,7 +615,7 @@ onBeforeUnmount(() => {
                   aria-hidden="true"
                   viewBox="0 0 260 18"
                   fill="none"
-                  class="mt-1.5 w-[11.5rem] lg:w-[14rem] xl:w-[15.5rem] h-auto pointer-events-none select-none overflow-visible opacity-80"
+                  class="mt-2 w-[13.5rem] lg:w-[16.5rem] xl:w-[18.5rem] h-auto pointer-events-none select-none overflow-visible opacity-80"
                   :style="{ color: 'var(--brand-line)' }"
                 >
                   <path
@@ -635,20 +628,11 @@ onBeforeUnmount(() => {
                 </svg>
               </div>
 
-              <p class="text-[0.95rem] xl:text-[1rem] font-sans font-medium tracking-[0.04em] leading-relaxed text-[var(--text-muted)]">
-                <template v-if="locale === 'en-US'">
-                  Concert Grand · 3-Velocity Sampling · Blind&nbsp;Assessment
-                </template>
-                <template v-else>
-                  音乐厅三角钢琴 · 三力度真采样 · 无声盲测
-                </template>
-              </p>
-
-              <div class="pt-1 flex flex-wrap items-center gap-3">
+              <div class="pt-2 flex flex-wrap items-center gap-3.5">
                 <button
                   type="button"
                   data-testid="editorial-hero-practice-btn"
-                  class="btn-brand-glow h-10 lg:h-11 px-6 rounded-full text-[0.95rem] font-sans font-semibold inline-flex items-center gap-2 focus-ring"
+                  class="btn-brand-glow h-11 lg:h-12 px-7 rounded-full text-[1rem] font-sans font-semibold inline-flex items-center gap-2 focus-ring"
                   @click="navigateFromHome('/practice')"
                 >
                   <span>{{ locale === 'en-US' ? 'Practice' : '练琴台' }}</span>
@@ -658,27 +642,14 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   data-testid="editorial-hero-repertoire-btn"
-                  class="h-10 lg:h-11 px-5 rounded-full border text-[0.95rem] font-sans font-semibold inline-flex items-center gap-2 text-[var(--text-main)] hover:border-[var(--brand-focus)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring"
+                  class="h-11 lg:h-12 px-6 rounded-full border text-[1rem] font-sans font-semibold inline-flex items-center gap-2 text-[var(--text-main)] hover:border-[var(--brand-focus)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring"
                   :style="{
                     backgroundColor: 'var(--surface-score-paper)',
                     borderColor: 'var(--rule-editorial)',
                   }"
                   @click="openWorkspaceMode('repertoire')"
                 >
-                  <span>{{ locale === 'en-US' ? 'Browse Scores' : '进入曲馆' }}</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="editorial-hero-studio-btn"
-                  class="h-10 lg:h-11 px-5 rounded-full border text-[0.95rem] font-sans font-semibold inline-flex items-center gap-2 text-[var(--text-main)] hover:border-[var(--brand-focus)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring"
-                  :style="{
-                    backgroundColor: 'var(--surface-score-paper)',
-                    borderColor: 'var(--rule-editorial)',
-                  }"
-                  @click="navigateFromHome('/instrument')"
-                >
-                  <span>{{ locale === 'en-US' ? 'Acoustic Studio' : '声学琴房' }}</span>
+                  <span>{{ locale === 'en-US' ? 'Browse Scores' : '浏览曲馆' }}</span>
                 </button>
               </div>
             </div>
@@ -809,60 +780,45 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <!-- 右 5 栏文案 -->
-              <div class="md:col-span-5 space-y-4">
-                <div class="text-[13px] font-sans font-semibold tracking-[0.08em] text-[var(--brand-ink)]">
-                  {{ locale === 'en-US' ? '01 · ACOUSTIC ENGINE' : '01 · 声学引擎' }}
+              <!-- 右 5 栏极简大标题 -->
+              <div class="md:col-span-5 space-y-5">
+                <div class="text-[14px] font-mono font-semibold tracking-widest text-[var(--brand-focus)] tabular-nums">
+                  01
                 </div>
-                <h3 class="font-display text-[1.5rem] xl:text-[1.625rem] font-bold tracking-tight text-[var(--text-main)] leading-[1.3]">
-                  {{ locale === 'en-US' ? '3-Velocity Concert Grand Engine' : '音乐厅三角钢琴 · 三力度真采样引擎' }}
+                <h3 class="font-display text-[1.85rem] lg:text-[2.15rem] xl:text-[2.4rem] font-bold tracking-tight text-[var(--text-main)] leading-[1.18]">
+                  {{ locale === 'en-US' ? 'Concert Grand' : '音乐厅三角钢琴' }}
                 </h3>
-                <p class="font-sans font-normal text-[1rem] leading-[1.7] text-[var(--text-body)] max-w-[52ch]">
-                  <template v-if="locale === 'en-US'">
-                    Bundled 3-velocity Salamander Grand MP3 layers, damper pedal resonance, and <span class="whitespace-nowrap">4 algorithmic</span> hall reverbs running <span class="whitespace-nowrap">100%</span> locally.
-                  </template>
-                  <template v-else>
-                    内置轻 / 中 / 强三层本地采样、制音踏板共鸣与 <span class="whitespace-nowrap">4 组</span>立体声算法卷积混响，断网也能弹出真实三角钢琴质感。
-                  </template>
-                </p>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-2 rounded-lg px-1 py-0.5 text-[1rem] font-sans font-semibold text-[var(--text-main)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring"
+                  class="inline-flex items-center gap-2 rounded-lg px-1 py-0.5 text-[1.05rem] font-sans font-semibold text-[var(--text-main)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring"
                   @click="navigateFromHome('/instrument')"
                 >
-                  <span>{{ locale === 'en-US' ? 'Open Acoustic Studio' : '打开乐器琴房' }}</span>
+                  <span>{{ locale === 'en-US' ? 'Open Studio' : '打开琴房' }}</span>
                   <ArrowRight class="w-4 h-4" />
                 </button>
               </div>
             </div>
           </article>
 
-          <!-- 02 · 双谱视奏：上标题简介 / 下横贯谱卷（深色模式自适应用于 var(--surface-score-paper)） -->
-          <article class="roll-band pt-8 lg:pt-10 border-t" :style="{ borderColor: 'var(--rule-editorial)' }">
+          <!-- 02 · 双谱视奏：上极简标题 / 下横贯谱卷 -->
+          <article class="roll-band pt-10 lg:pt-12 border-t" :style="{ borderColor: 'var(--rule-editorial)' }">
             <div class="space-y-6">
               <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
-                <div class="space-y-2.5 max-w-[64ch]">
-                  <div class="text-[13px] font-sans font-semibold tracking-[0.08em] text-[var(--brand-ink)]">
-                    {{ locale === 'en-US' ? '02 · DUAL NOTATION' : '02 · 双谱视奏' }}
+                <div class="space-y-2.5">
+                  <div class="text-[14px] font-mono font-semibold tracking-widest text-[var(--brand-focus)] tabular-nums">
+                    02
                   </div>
-                  <h3 class="font-display text-[1.5rem] xl:text-[1.625rem] font-bold tracking-tight text-[var(--text-main)] leading-[1.3]">
-                    {{ locale === 'en-US' ? 'Seamless Staff & Dual-Hand Jianpu' : '五线谱 ↔ 双手简谱无痛双切' }}
+                  <h3 class="font-display text-[1.85rem] lg:text-[2.15rem] xl:text-[2.4rem] font-bold tracking-tight text-[var(--text-main)] leading-[1.18]">
+                    {{ locale === 'en-US' ? 'Dual Notation' : '五线谱与简谱同屏' }}
                   </h3>
-                  <p class="font-sans font-normal text-[1rem] leading-[1.7] text-[var(--text-body)]">
-                    {{
-                      locale === 'en-US'
-                        ? 'Switch live between engraved MusicXML staff and aligned left/right numbered notation in Fixed-C or Movable-Do.'
-                        : '同一个曲谱实时在 OSMD 五线谱与对齐双手简谱间切换，支持固定调与首调，跟谱光标同步高亮不错位。'
-                    }}
-                  </p>
                 </div>
 
                 <button
                   type="button"
-                  class="inline-flex items-center gap-2 rounded-lg px-1 py-0.5 text-[1rem] font-sans font-semibold text-[var(--text-main)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring shrink-0 self-start md:self-end"
+                  class="inline-flex items-center gap-2 rounded-lg px-1 py-0.5 text-[1.05rem] font-sans font-semibold text-[var(--text-main)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring shrink-0 self-start md:self-end"
                   @click="navigateFromHome('/practice')"
                 >
-                  <span>{{ locale === 'en-US' ? 'Enter Sheet Music Stand' : '进入练琴大谱架' }}</span>
+                  <span>{{ locale === 'en-US' ? 'Open Stand' : '进入谱架' }}</span>
                   <ArrowRight class="w-4 h-4" />
                 </button>
               </div>
@@ -1038,56 +994,41 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <div class="md:col-span-6 space-y-4">
-                <div class="text-[13px] font-sans font-semibold tracking-[0.08em] text-[var(--brand-ink)]">
-                  {{ locale === 'en-US' ? '03 · MUSEUM REPERTOIRE' : '03 · 名画馆藏' }}
+              <div class="md:col-span-6 space-y-5">
+                <div class="text-[14px] font-mono font-semibold tracking-widest text-[var(--brand-focus)] tabular-nums">
+                  03
                 </div>
-                <h3 class="font-display text-[1.5rem] xl:text-[1.625rem] font-bold tracking-tight text-[var(--text-main)] leading-[1.3]">
-                  {{ locale === 'en-US' ? '30 Masterworks & 201-Bar Sonatas' : '30 首名画馆藏与 201 小节名曲' }}
+                <h3 class="font-display text-[1.85rem] lg:text-[2.15rem] xl:text-[2.4rem] font-bold tracking-tight text-[var(--text-main)] leading-[1.18]">
+                  {{ locale === 'en-US' ? '30 Masterworks' : '30 首名画馆藏' }}
                 </h3>
-                <p class="font-sans font-normal text-[1rem] leading-[1.7] text-[var(--text-body)] max-w-[52ch]">
-                  {{
-                    locale === 'en-US'
-                      ? 'Art Institute of Chicago CC0 sleeves paired with genuine MusicXML scores, per-section difficulty badges, and instant Concert Grand audition.'
-                      : '芝加哥艺术博物馆 CC0 名画唱片封套，每首长曲均设独立乐段难度与建议慢速，点击左侧任一封套即可弹出控制台试听。'
-                  }}
-                </p>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-2 rounded-lg px-1 py-0.5 text-[1rem] font-sans font-semibold text-[var(--text-main)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring"
+                  class="inline-flex items-center gap-2 rounded-lg px-1 py-0.5 text-[1.05rem] font-sans font-semibold text-[var(--text-main)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring"
                   @click="openWorkspaceMode('repertoire')"
                 >
-                  <span>{{ locale === 'en-US' ? 'Browse All 30 Scores' : '逛全部 30 首曲馆' }}</span>
+                  <span>{{ locale === 'en-US' ? 'Browse All' : '逛曲馆' }}</span>
                   <ArrowRight class="w-4 h-4" />
                 </button>
               </div>
             </div>
           </article>
 
-          <!-- 04 · 无声盲测：左文案宣言 / 右 5 维细横线直方条 -->
-          <article class="roll-band pt-8 lg:pt-10 border-t" :style="{ borderColor: 'var(--rule-editorial)' }">
+          <!-- 04 · 无声盲测：左极简大标题 / 右 5 维细横线直方条 -->
+          <article class="roll-band pt-10 lg:pt-12 border-t" :style="{ borderColor: 'var(--rule-editorial)' }">
             <div class="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-10 xl:gap-12 items-center">
-              <div class="md:col-span-6 space-y-4">
-                <div class="text-[13px] font-sans font-semibold tracking-[0.08em] text-[var(--brand-ink)]">
-                  {{ locale === 'en-US' ? '04 · SILENT BLIND TEST' : '04 · 无声盲测' }}
+              <div class="md:col-span-6 space-y-5">
+                <div class="text-[14px] font-mono font-semibold tracking-widest text-[var(--brand-focus)] tabular-nums">
+                  04
                 </div>
-                <h3 class="font-display text-[1.5rem] xl:text-[1.625rem] font-bold tracking-tight text-[var(--text-main)] leading-[1.3]">
-                  {{ locale === 'en-US' ? 'Silent Blind Test & 5D Diagnostics' : '无声盲测与 5 维能力诊断' }}
+                <h3 class="font-display text-[1.85rem] lg:text-[2.15rem] xl:text-[2.4rem] font-bold tracking-tight text-[var(--text-main)] leading-[1.18]">
+                  {{ locale === 'en-US' ? 'Silent Blind Test' : '无声闭卷盲测' }}
                 </h3>
-                <p class="font-sans font-normal text-[1rem] leading-[1.7] text-[var(--text-body)] max-w-[52ch]">
-                  <template v-if="locale === 'en-US'">
-                    Hardware-locked muted output, visual count-in, and zero key spoilers—then target weak bars automatically at <span class="whitespace-nowrap">75%</span> tempo.
-                  </template>
-                  <template v-else>
-                    考场级绝对静音与纯视觉节拍器、隐藏下一键提示；交卷即得 <span class="whitespace-nowrap">5 维</span>雷达评分与错漏小节 <span class="whitespace-nowrap">75%</span> 慢速回炉。
-                  </template>
-                </p>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-2 rounded-lg px-1 py-0.5 text-[1rem] font-sans font-semibold text-[var(--text-main)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring"
+                  class="inline-flex items-center gap-2 rounded-lg px-1 py-0.5 text-[1.05rem] font-sans font-semibold text-[var(--text-main)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring"
                   @click="navigateFromHome({ path: '/practice', query: { mode: 'assessment' } })"
                 >
-                  <span>{{ locale === 'en-US' ? 'Start a Silent Blind Test' : '发起一次无声盲测' }}</span>
+                  <span>{{ locale === 'en-US' ? 'Start Test' : '开始盲测' }}</span>
                   <ArrowRight class="w-4 h-4" />
                 </button>
               </div>
@@ -1161,27 +1102,19 @@ onBeforeUnmount(() => {
                 </button>
               </div>
 
-              <div class="md:col-span-5 space-y-4">
-                <div class="text-[13px] font-sans font-semibold tracking-[0.08em] text-[var(--brand-ink)]">
-                  {{ locale === 'en-US' ? '05 · PUBLIC-DOMAIN CURRICULUM' : '05 · 公版课程' }}
+              <div class="md:col-span-5 space-y-5">
+                <div class="text-[14px] font-mono font-semibold tracking-widest text-[var(--brand-focus)] tabular-nums">
+                  05
                 </div>
-                <h3 class="font-display text-[1.5rem] xl:text-[1.625rem] font-bold tracking-tight text-[var(--text-main)] leading-[1.3]">
-                  {{ locale === 'en-US' ? 'Classical Method Micro-Courses' : '百年公版经典分级微课程' }}
+                <h3 class="font-display text-[1.85rem] lg:text-[2.15rem] xl:text-[2.4rem] font-bold tracking-tight text-[var(--text-main)] leading-[1.18]">
+                  {{ locale === 'en-US' ? 'Classical Courses' : '古典体系课程' }}
                 </h3>
-                <p class="font-sans font-normal text-[1rem] leading-[1.7] text-[var(--text-body)] max-w-[52ch]">
-                  <template v-if="locale === 'en-US'">
-                    Six progressive tracks spanning Beyer Op.101, Czerny Op.599, Burgmüller Op.100, and Bach with <span class="whitespace-nowrap">30-second</span> prep checklists.
-                  </template>
-                  <template v-else>
-                    覆盖拜厄 Op.101、车尔尼 599、布格缪勒 Op.100 与巴赫前奏曲 <span class="whitespace-nowrap">6 大</span>阶梯体系，每课附 <span class="whitespace-nowrap">30 秒</span>弹前手型要点卡与建议速度。
-                  </template>
-                </p>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-2 rounded-lg px-1 py-0.5 text-[1rem] font-sans font-semibold text-[var(--text-main)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring"
+                  class="inline-flex items-center gap-2 rounded-lg px-1 py-0.5 text-[1.05rem] font-sans font-semibold text-[var(--text-main)] hover:text-[var(--brand-focus)] transition-colors press-feedback focus-ring"
                   @click="openWorkspaceMode('courses')"
                 >
-                  <span>{{ locale === 'en-US' ? 'Explore All 6 Courses' : '浏览 6 门分级课程' }}</span>
+                  <span>{{ locale === 'en-US' ? 'Explore Courses' : '浏览课程' }}</span>
                   <ArrowRight class="w-4 h-4" />
                 </button>
               </div>
@@ -1208,16 +1141,11 @@ onBeforeUnmount(() => {
                 @click="item.num === '04' ? (showCreditsDrawer = !showCreditsDrawer) : navigateFromHome(item.path)"
               >
                 <div class="flex items-baseline gap-6 min-w-0">
-                  <span class="text-[15px] font-sans font-semibold text-[var(--brand-focus)] tabular-nums shrink-0">
+                  <span class="text-[15px] font-mono font-semibold text-[var(--brand-focus)] tabular-nums shrink-0">
                     {{ item.num }}
                   </span>
-                  <div class="min-w-0">
-                    <div class="font-display text-[18px] font-semibold text-[var(--text-main)] group-hover:text-[var(--brand-focus)] transition-colors truncate">
-                      {{ locale === 'en-US' ? item.titleEn : item.titleZh }}
-                    </div>
-                    <div class="text-[14.5px] font-sans text-[var(--text-muted)] truncate mt-1">
-                      {{ locale === 'en-US' ? item.subtitleEn : item.subtitleZh }}
-                    </div>
+                  <div class="font-display text-[19px] lg:text-[20px] font-semibold text-[var(--text-main)] group-hover:text-[var(--brand-focus)] transition-colors truncate">
+                    {{ locale === 'en-US' ? item.titleEn : item.titleZh }}
                   </div>
                 </div>
                 <ArrowRight class="w-5 h-5 text-[var(--text-muted)] group-hover:translate-x-1 group-hover:text-[var(--brand-focus)] transition-all shrink-0" />
@@ -1439,18 +1367,10 @@ onBeforeUnmount(() => {
                 class="min-w-0 cursor-pointer"
                 @click="handleScoreSelect(todayFocusScore)"
               >
-                <div class="flex flex-wrap items-center gap-2.5 text-[12.5px] font-semibold tabular-nums">
-                  <span class="uppercase tracking-wider text-[var(--brand-ink)]">
-                    {{ msg.library.todayFocusLabel }}
-                  </span>
-                  <span class="text-[var(--text-muted)] opacity-50">·</span>
-                  <span class="inline-flex items-center gap-1 text-[var(--text-muted)] font-medium">
-                    <Flame class="w-3.5 h-3.5 text-[var(--brand-line)] shrink-0" />
-                    {{ msg.dashboard.streakLabel }} {{ libraryStore.consecutiveDays }} {{ msg.common.dayUnit }}
-                    · {{ msg.library.todayProgressSep }} {{ todayMinutes }} / {{ libraryStore.settings.dailyGoalMinutes }} {{ msg.common.minShort }}
-                  </span>
+                <div class="text-[12px] font-semibold uppercase tracking-wider text-[var(--brand-ink)]">
+                  {{ msg.library.todayFocusLabel }}
                 </div>
-                <h2 class="font-display text-[1.15rem] lg:text-[1.25rem] font-bold text-[var(--text-main)] truncate mt-0.5 leading-snug">
+                <h2 class="font-display text-[1.25rem] lg:text-[1.45rem] font-bold text-[var(--text-main)] truncate mt-0.5 leading-snug">
                   {{ getDisplayTitle(todayFocusScore) }}
                 </h2>
                 <p class="text-[13.5px] text-[var(--text-muted)] truncate">
@@ -1573,7 +1493,7 @@ onBeforeUnmount(() => {
                 </button>
               </div>
 
-              <!-- 展品下沿 4 行美术馆陈列签（全曲与作曲家独立成行完整可读） -->
+              <!-- 展品下沿 3 行美术馆陈列签（等级与编号 / 放大曲名 / 独立完整作曲家名） -->
               <button
                 type="button"
                 class="mt-2.5 pt-2.5 border-t text-left focus-ring space-y-1"
@@ -1582,21 +1502,18 @@ onBeforeUnmount(() => {
               >
                 <div class="flex items-center justify-between gap-2 text-[11.5px] font-mono tracking-wider text-[var(--text-muted)] uppercase">
                   <span class="truncate">
-                    LV. {{ levelToRoman(item.difficultyLevel) }} · {{ item.opusCode || 'PUBLIC DOMAIN' }}
+                    LV. {{ levelToRoman(item.difficultyLevel) }}{{ item.opusCode ? ` · ${item.opusCode}` : '' }}
                   </span>
                   <Heart
                     v-if="libraryStore.isFavoriteScore(item.id)"
                     class="w-3.5 h-3.5 text-[#FB7185] fill-current shrink-0"
                   />
                 </div>
-                <div class="font-display text-[17px] xl:text-[18px] font-semibold text-[var(--text-main)] leading-[1.35] group-hover:text-[var(--brand-focus)] transition-colors">
+                <div class="font-display text-[16.5px] xl:text-[17.5px] font-bold text-[var(--text-main)] leading-snug group-hover:text-[var(--brand-focus)] transition-colors">
                   {{ getDisplayTitle(item) }}
                 </div>
                 <div class="text-[13.5px] font-sans text-[var(--text-body)] leading-snug">
                   {{ getDisplayComposer(item) }}
-                </div>
-                <div class="text-[12.5px] font-medium font-sans text-[var(--text-muted)] tabular-nums">
-                  {{ item.measures }} {{ msg.library.barsUnit }} · {{ item.targetBpm }} BPM
                 </div>
               </button>
             </article>
@@ -1645,14 +1562,11 @@ onBeforeUnmount(() => {
                   </span>
                 </div>
 
-                <!-- 列 2：课程主标题与完整摘要（严禁单行截断） -->
-                <div class="md:col-span-5 space-y-1.5 min-w-0">
-                  <h4 class="font-display text-[1.125rem] xl:text-[1.2rem] font-bold text-[var(--text-main)] leading-snug group-hover:text-[var(--brand-focus)] transition-colors">
+                <!-- 列 2：放大课程主标题（简介已收纳至 CourseDetailSheet） -->
+                <div class="md:col-span-5 min-w-0">
+                  <h4 class="font-display text-[17px] lg:text-[19px] font-bold text-[var(--text-main)] leading-snug group-hover:text-[var(--brand-focus)] transition-colors">
                     {{ locale === 'en-US' ? course.titleEn : course.titleZh }}
                   </h4>
-                  <p class="font-sans text-[14px] text-[var(--text-body)] leading-[1.65]">
-                    {{ locale === 'en-US' ? course.summaryEn : course.summaryZh }}
-                  </p>
                 </div>
 
                 <!-- 列 3：小节线分段进度条 -->

@@ -600,9 +600,9 @@ describe('v0.9.0 Batch 1: Core Engine, Performance, Offline & Compliance', () =>
       license?: string;
     };
     expect(pkg.private).toBeUndefined();
-    expect(pkg.version).toBe('1.3.4');
+    expect(pkg.version).toBe('1.3.5');
     expect(pkg.license).toBe('AGPL-3.0-or-later');
-    expect(APP_CONFIG.version).toBe('v1.3.4');
+    expect(APP_CONFIG.version).toBe('v1.3.5');
 
     expect(existsSync(resolve(ROOT, 'public/LICENSE.txt'))).toBe(true);
     expect(existsSync(resolve(ROOT, 'public/THIRD_PARTY_NOTICES.txt'))).toBe(true);

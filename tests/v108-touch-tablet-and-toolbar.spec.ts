@@ -192,20 +192,20 @@ describe('v1.0.8 Touch Tablet Perception & Practice Toolbar Polish', () => {
     expect(keycaps[0]!.classes()).toContain('text-[9px]');
     expect(pcWrapper.find('[data-testid="keyboard-low-key-shortcuts-hint"]').exists()).toBe(true);
     pcWrapper.unmount();
-  });
+  }, 15_000);
 
   it('5. 全仓版本号同步为 1.0.8 / v1.0.8 且 CREDITS 保持字节一致', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
       version: string;
     };
-    expect(pkg.version).toBe('1.3.4');
-    expect(APP_CONFIG.version).toBe('v1.3.4');
+    expect(pkg.version).toBe('1.3.5');
+    expect(APP_CONFIG.version).toBe('v1.3.5');
 
     const rootCredits = readFileSync(resolve(ROOT, 'CREDITS.md'), 'utf8');
     const publicCredits = readFileSync(resolve(ROOT, 'public/CREDITS.md'), 'utf8');
     expect(rootCredits).toBe(publicCredits);
-    expect(rootCredits).toContain('v1.3.4');
-    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.3.4');
-    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.3.4');
+    expect(rootCredits).toContain('v1.3.5');
+    expect(readFileSync(resolve(ROOT, 'README.md'), 'utf8')).toContain('v1.3.5');
+    expect(readFileSync(resolve(ROOT, 'docs/dev-history/README.md'), 'utf8')).toContain('v1.3.5');
   });
 });

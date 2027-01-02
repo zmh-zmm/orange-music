@@ -152,7 +152,7 @@ describe('v0.9.3 Motion, Warm Overlays, Elegant Empty States & Design Tokens', (
 
     expect(wrapper.find('[data-testid="dashboard-radar-chart"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="dashboard-radar-empty"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="dashboard-calendar-empty-hint"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="dashboard-calendar-empty-hint"]').exists()).toBe(false);
     const latestText = wrapper.get('[data-testid="dashboard-latest-score"]').text().trim();
     expect(latestText).not.toContain('--');
     expect(latestText).toContain('暂无');

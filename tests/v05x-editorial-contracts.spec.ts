@@ -109,7 +109,9 @@ describe('v05x Editorial Studio & Typography Architecture Contracts', () => {
     expect(editorial).toContain('/hero/grand-piano-hero-light.webp');
     expect(editorial).toContain('/hero/grand-piano-hero-dark.webp');
     expect(editorial).toContain('max-w-[1080px] xl:max-w-[1160px] mx-auto flex items-center justify-center');
-    expect(editorial).toContain('Blind&nbsp;Assessment');
+    expect(editorial).not.toContain('Blind&nbsp;Assessment');
+    expect(editorial).toContain('data-testid="editorial-hero-practice-btn"');
+    expect(editorial).toContain('data-testid="editorial-hero-repertoire-btn"');
     expect(editorial).toContain('role="tablist"');
     expect(editorial).toContain('data-testid="editorial-workspace-bar"');
     expect(editorial).toContain('resolveHomeInitialMode');
